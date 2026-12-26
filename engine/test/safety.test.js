@@ -74,6 +74,36 @@ describe("control/safety isSafe", () => {
     assert.deepEqual(isSafe(reliability, OK), { safe: false, reason: "impact_quality" });
   });
 
+  it("allows secondary RELIABILITY impact only for explicitly opted-in rules", () => {
+    const multiRule = {
+      ...RULES,
+      allow: ["S3504", "S7773"],
+      allowSecondaryReliability: ["S7773"]
+    };
+    const parseMixed = issue({
+      rule: "typescript:S7773",
+      message: "Prefer Number.parseInt over parseInt.",
+      impacts: [
+        { softwareQuality: "RELIABILITY", severity: "MEDIUM" },
+        { softwareQuality: "MAINTAINABILITY", severity: "LOW" }
+      ]
+    });
+    assert.deepEqual(isSafe(parseMixed, { ...OK, rules: multiRule }), { safe: true });
+
+    const withSecurity = issue({
+      rule: "typescript:S7773",
+      message: "Prefer Number.parseInt over parseInt.",
+      impacts: [
+        { softwareQuality: "SECURITY", severity: "LOW" },
+        { softwareQuality: "MAINTAINABILITY", severity: "LOW" }
+      ]
+    });
+    assert.deepEqual(isSafe(withSecurity, { ...OK, rules: multiRule }), {
+      safe: false,
+      reason: "impact_quality"
+    });
+  });
+
   it("rejects issues with no impacts at all", () => {
     assert.deepEqual(isSafe(issue({ impacts: [] }), OK), { safe: false, reason: "impact_quality" });
     assert.deepEqual(isSafe(issue({ impacts: undefined }), OK), { safe: false, reason: "impact_quality" });
@@ -113,7 +143,8 @@ describe("control/safety isSafe", () => {
 describe("config/rules.json", () => {
   it("holds the rules of the design doc as bare keys", async () => {
     const rules = await loadRules();
-    assert.deepEqual(rules.allow, ["S3504"]);
+    assert.deepEqual(rules.allow, ["S3504", "S7773", "S7737"]);
+    assert.deepEqual(rules.allowSecondaryReliability, ["S7773", "S7737"]);
     assert.deepEqual(rules.deny, ["S3776", "S107", "S138", "S1192", "S1172"]);
     assert.deepEqual(rules.needsHuman, { S7773: ["isNaN", "isFinite"] });
   });

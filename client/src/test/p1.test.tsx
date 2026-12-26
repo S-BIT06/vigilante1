@@ -72,6 +72,26 @@ describe('Vigilante UI Components & Landing Guarantees', () => {
     vi.useRealTimers();
   });
 
+  it('cross-dissolves OwlIntroOverlay cleanly once when nearing end of intro video', () => {
+    vi.useFakeTimers();
+    const onDone = vi.fn();
+    const { container } = render(<OwlIntroOverlay onDone={onDone} />);
+
+    const video = container.querySelector('video')!;
+    expect(video).toBeTruthy();
+    expect(video.getAttribute('src')).toBe('/assets/vigilante-intro.mp4');
+
+    Object.defineProperty(video, 'duration', { value: 2.0, configurable: true });
+    Object.defineProperty(video, 'currentTime', { value: 1.75, configurable: true });
+    fireEvent.timeUpdate(video);
+    fireEvent.ended(video);
+
+    vi.advanceTimersByTime(350);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(INTRO_SEEN_KEY)).toBe('1');
+    vi.useRealTimers();
+  });
+
   it('renders streamlined centered Landing Page with removed hero/gate/real-run/footer clutter', () => {
     render(
       <MemoryRouter>

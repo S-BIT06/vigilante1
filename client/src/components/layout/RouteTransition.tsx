@@ -55,7 +55,7 @@ export const RouteTransition: React.FC<RouteTransitionProps> = ({ children }) =>
       if (!prefersReducedMotion) {
         window.dispatchEvent(new CustomEvent('vigilante:warp'));
         setWarping(true);
-        const timer = window.setTimeout(() => setWarping(false), 480);
+        const timer = window.setTimeout(() => setWarping(false), 300);
         return () => window.clearTimeout(timer);
       }
     }
@@ -64,42 +64,43 @@ export const RouteTransition: React.FC<RouteTransitionProps> = ({ children }) =>
 
   return (
     <div className="relative min-h-screen" style={{ perspective: '1200px' }}>
-      {/* Shared 480ms 3D Geometric Portal Warp Curtain */}
+      {/* Shared 300ms silky geometric gold-aperture warp glide */}
       <AnimatePresence>
         {warping && !prefersReducedMotion && (
           <motion.div
             key={`portal-${location.pathname}-${location.key}`}
             aria-hidden="true"
-            initial={{ opacity: 1 }}
+            initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center overflow-hidden"
           >
-            {/* Left beveled obsidian shutter */}
+            {/* Subtle obsidian vignette instead of heavy blackout shutters */}
             <motion.div
-              initial={{ x: '-105%' }}
-              animate={{ x: ['-105%', '0%', '-105%'] }}
-              transition={{ duration: 0.48, times: [0, 0.42, 1], ease: [0.76, 0, 0.24, 1] }}
-              className="absolute inset-y-0 left-0 w-1/2 border-r border-[#D4A24C]/80 bg-[#000000]/92 shadow-[8px_0_30px_rgba(212,162,76,0.22)]"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: [0, 0.42, 0] }}
+              transition={{ duration: 0.3, times: [0, 0.4, 1], ease: [0.22, 1, 0.36, 1] }}
+              className="absolute inset-0 bg-[#000000]/75 backdrop-blur-[2px]"
             />
-            {/* Right beveled obsidian shutter */}
+
+            {/* Traveling golden horizon sweep line */}
             <motion.div
-              initial={{ x: '105%' }}
-              animate={{ x: ['105%', '0%', '105%'] }}
-              transition={{ duration: 0.48, times: [0, 0.42, 1], ease: [0.76, 0, 0.24, 1] }}
-              className="absolute inset-y-0 right-0 w-1/2 border-l border-[#D4A24C]/80 bg-[#000000]/92 shadow-[-8px_0_30px_rgba(212,162,76,0.22)]"
+              initial={{ scaleX: 0.1, opacity: 0 }}
+              animate={{ scaleX: [0.1, 1.05, 1.2], opacity: [0, 0.85, 0] }}
+              transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+              className="absolute inset-x-0 h-[1px] bg-gradient-to-r from-transparent via-[#FFD07B] to-transparent"
             />
 
             {/* Center < > Reticle & Sector HUD */}
             <motion.div
-              initial={{ scale: 0.72, opacity: 0 }}
-              animate={{ scale: [0.72, 1.06, 1.35], opacity: [0, 1, 0] }}
-              transition={{ duration: 0.48, times: [0, 0.42, 1], ease: [0.22, 1, 0.36, 1] }}
-              className="relative z-10 flex flex-col items-center gap-2 border border-[#D4A24C]/70 bg-[#09090B]/95 px-6 py-3"
+              initial={{ scale: 0.88, opacity: 0 }}
+              animate={{ scale: [0.88, 1, 1.08], opacity: [0, 1, 0] }}
+              transition={{ duration: 0.3, times: [0, 0.45, 1], ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10 flex flex-col items-center gap-2 border border-[#D4A24C]/65 bg-[#09090B]/92 px-5 py-2.5 backdrop-blur-md"
               style={{
                 clipPath:
-                  'polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px)',
+                  'polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px)',
               }}
             >
               <span className="font-mono-tabular text-[11px] uppercase tracking-[0.26em] text-[#FFD07B]">
@@ -110,14 +111,14 @@ export const RouteTransition: React.FC<RouteTransitionProps> = ({ children }) =>
         )}
       </AnimatePresence>
 
-      {/* Incoming route emerges forward along Z-depth without blocking mount/fetches */}
+      {/* Incoming route glides forward smoothly along Z-depth without blocking mount/fetches */}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={location.pathname}
           initial={
             prefersReducedMotion
               ? { opacity: 0 }
-              : { opacity: 0, scale: 0.96, y: 12 }
+              : { opacity: 0, scale: 0.985, y: 8 }
           }
           animate={
             prefersReducedMotion
@@ -127,12 +128,12 @@ export const RouteTransition: React.FC<RouteTransitionProps> = ({ children }) =>
           exit={
             prefersReducedMotion
               ? { opacity: 0 }
-              : { opacity: 0, scale: 1.02, y: -8 }
+              : { opacity: 0, scale: 1.01, y: -6 }
           }
           transition={
             prefersReducedMotion
-              ? { duration: 0.14 }
-              : { duration: 0.42, ease: [0.22, 1, 0.36, 1] }
+              ? { duration: 0.12 }
+              : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
           }
         >
           {children}

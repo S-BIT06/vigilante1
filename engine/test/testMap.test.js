@@ -72,4 +72,32 @@ describe("control/testMap testPlanFor", () => {
   it("fails on an unknown profile", async () => {
     await assert.rejects(testPlanFor({ repoDir, file: "lib/each.js", profile: "nope" }), /Unknown test profile/);
   });
+
+  it("maps Juice Shop server files when test/server/helpers/test-env.mjs exists", async () => {
+    const jsDir = await mkdtemp(path.join(tmpdir(), "juiceshop-"));
+    try {
+      await mkdir(path.join(jsDir, "test", "server", "helpers"), { recursive: true });
+      await writeFile(path.join(jsDir, "test", "server", "helpers", "test-env.mjs"), "");
+      await writeFile(path.join(jsDir, "test", "server", "insecurity.unit.test.ts"), "");
+      await writeFile(path.join(jsDir, "test", "server", "preconditionValidation.unit.test.ts"), "");
+
+      assert.deepEqual(await testPlanFor({ repoDir: jsDir, file: "lib/insecurity.ts" }), {
+        exists: true,
+        command: "node --import ./test/server/helpers/test-env.mjs --import tsx --test --test-force-exit test/server/insecurity.unit.test.ts"
+      });
+      assert.deepEqual(await testPlanFor({ repoDir: jsDir, file: "lib/startup/validatePreconditions.ts" }), {
+        exists: true,
+        command: "node --import ./test/server/helpers/test-env.mjs --import tsx --test --test-force-exit test/server/preconditionValidation.unit.test.ts"
+      });
+      assert.deepEqual(await testPlanFor({ repoDir: jsDir, file: "routes/basket.ts" }), {
+        exists: true,
+        command: 'node --import ./test/server/helpers/test-env.mjs --import tsx --test --test-force-exit "test/server/*.unit.test.ts"'
+      });
+      assert.deepEqual(await testPlanFor({ repoDir: jsDir, file: "frontend/src/app/wallet/wallet.component.ts" }), {
+        exists: false
+      });
+    } finally {
+      await rm(jsDir, { recursive: true, force: true });
+    }
+  });
 });

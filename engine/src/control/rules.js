@@ -39,5 +39,12 @@ export async function loadRules(filePath = DEFAULT_RULES_PATH) {
   if (!isBareKeyList(parsed.allow) || !isBareKeyList(parsed.deny) || !isNeedsHumanMap(parsed.needsHuman)) {
     throw new Error(`Invalid rules file ${filePath}: expected allow, deny and needsHuman with bare rule keys`);
   }
-  return Object.freeze({ allow: parsed.allow, deny: parsed.deny, needsHuman: parsed.needsHuman });
+  if (parsed.allowSecondaryReliability !== undefined && !isBareKeyList(parsed.allowSecondaryReliability)) {
+    throw new Error(`Invalid rules file ${filePath}: expected allowSecondaryReliability with bare rule keys`);
+  }
+  const result = { allow: parsed.allow, deny: parsed.deny, needsHuman: parsed.needsHuman };
+  if (parsed.allowSecondaryReliability !== undefined) {
+    result.allowSecondaryReliability = parsed.allowSecondaryReliability;
+  }
+  return Object.freeze(result);
 }

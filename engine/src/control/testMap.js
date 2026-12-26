@@ -54,6 +54,36 @@ function normalizeRepoPath(file) {
   return normalized;
 }
 
+export const JUICE_SHOP_ENV = "test/server/helpers/test-env.mjs";
+const JUICE_SHOP_FULL =
+  'node --import ./test/server/helpers/test-env.mjs --import tsx --test --test-force-exit "test/server/*.unit.test.ts"';
+const JUICE_SHOP_ALIASES = Object.freeze({
+  "lib/startup/validatePreconditions.ts": "test/server/preconditionValidation.unit.test.ts",
+  "rsn/rsnUtil.ts": "test/server/rsn.unit.test.ts"
+});
+
+async function juiceShopPlan({ repoDir, relative }) {
+  if (!["lib/", "routes/", "rsn/"].some((prefix) => relative.startsWith(prefix))) {
+    return { exists: false };
+  }
+  const alias = JUICE_SHOP_ALIASES[relative];
+  if (alias && (await isFile(path.join(repoDir, alias)))) {
+    return {
+      exists: true,
+      command: `node --import ./test/server/helpers/test-env.mjs --import tsx --test --test-force-exit ${alias}`
+    };
+  }
+  const stem = path.posix.basename(relative).replace(/\.[cm]?[jt]s$/, "");
+  const candidate = `test/server/${stem}.unit.test.ts`;
+  if (await isFile(path.join(repoDir, candidate))) {
+    return {
+      exists: true,
+      command: `node --import ./test/server/helpers/test-env.mjs --import tsx --test --test-force-exit ${candidate}`
+    };
+  }
+  return { exists: true, command: JUICE_SHOP_FULL };
+}
+
 /**
  * Finds the test command for a file of the target repo.
  * @param {{ repoDir: string, file: string, profile?: string }} args repoDir is the checkout; file is relative to it.
@@ -63,7 +93,13 @@ export async function testPlanFor({ repoDir, file, profile = DEFAULT_PROFILE }) 
   const rules = TEST_PROFILES[profile];
   if (!rules) throw new Error(`Unknown test profile: ${profile}`);
   const relative = normalizeRepoPath(file);
-  if (relative === null || !relative.startsWith(`${rules.sourceDir}/`)) return { exists: false };
+  if (relative === null) return { exists: false };
+
+  if (profile === DEFAULT_PROFILE && (await isFile(path.join(repoDir, JUICE_SHOP_ENV)))) {
+    return juiceShopPlan({ repoDir, relative });
+  }
+
+  if (!relative.startsWith(`${rules.sourceDir}/`)) return { exists: false };
 
   const inner = relative.slice(rules.sourceDir.length + 1);
   const isTopLevel = !inner.includes("/");

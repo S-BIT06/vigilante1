@@ -8,6 +8,7 @@ import { toBareRuleKey } from "../shared/sonar.js";
 /**
  * @typedef {Object} Rules
  * @property {readonly string[]} allow Bare rule keys that may be fixed.
+ * @property {readonly string[]} [allowSecondaryReliability] Bare rule keys allowed when SonarQube adds a non-HIGH RELIABILITY tag alongside MAINTAINABILITY.
  * @property {readonly string[]} deny Bare rule keys that never are.
  * @property {Readonly<Record<string, readonly string[]>>} needsHuman Rule key -> words in the message that make the fix unsafe.
  */
@@ -62,9 +63,19 @@ function ruleProblem(issue, rules) {
  * @param {import("../shared/sonar.js").SonarIssue} issue
  * @returns {string|null} A reason when the impacts are not maintainability-only with low or medium severity.
  */
-function impactProblem(issue) {
+function impactProblem(issue, rules) {
   const impacts = issue.impacts ?? [];
-  if (impacts.length === 0 || impacts.some((impact) => impact.softwareQuality !== SAFE_QUALITY)) {
+  if (impacts.length === 0) {
+    return UNSAFE_REASONS.impactQuality;
+  }
+  const hasMaintainability = impacts.some((impact) => impact.softwareQuality === SAFE_QUALITY);
+  if (!hasMaintainability) {
+    return UNSAFE_REASONS.impactQuality;
+  }
+  const rule = toBareRuleKey(issue.rule);
+  const allowSecondaryReliability = Boolean(rules.allowSecondaryReliability?.includes(rule));
+  const allowedQualities = allowSecondaryReliability ? [SAFE_QUALITY, "RELIABILITY"] : [SAFE_QUALITY];
+  if (impacts.some((impact) => !allowedQualities.includes(impact.softwareQuality))) {
     return UNSAFE_REASONS.impactQuality;
   }
   if (impacts.some((impact) => !SAFE_SEVERITIES.includes(impact.severity))) {
@@ -81,7 +92,7 @@ function impactProblem(issue) {
  * @returns {SafetyVerdict}
  */
 export function isSafe(issue, { rules, testsExist, excluded }) {
-  const problem = ruleProblem(issue, rules) ?? impactProblem(issue);
+  const problem = ruleProblem(issue, rules) ?? impactProblem(issue, rules);
   if (problem !== null) return unsafe(problem);
   if (!testsExist) return unsafe(UNSAFE_REASONS.noTests);
   if (excluded) return unsafe(UNSAFE_REASONS.excluded);

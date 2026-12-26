@@ -110,11 +110,11 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       </a>
 
       <header className="sticky top-0 z-30 border-b border-[#22201C] bg-[#000000]/88 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           {/* Brand Logo */}
           <Link
             to={user ? '/dashboard' : '/'}
-            className="flex items-center gap-3 focus-visible:outline-[#FFD07B]"
+            className="flex shrink-0 items-center gap-2.5 focus-visible:outline-[#FFD07B]"
           >
             <img
               src="/assets/vigilante-logo.png"
@@ -122,10 +122,10 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               className="h-9 w-16 rounded-sm object-cover object-center border border-[#3F3421]/60"
             />
             <div className="hidden sm:block">
-              <span className="font-display gold-gradient-text block text-sm font-bold tracking-[0.22em]">
+              <span className="font-display gold-gradient-text block text-sm font-bold tracking-[0.2em]">
                 VIGILANTE
               </span>
-              <span className="block text-[9px] font-mono-tabular uppercase tracking-[0.24em] text-[#8F703B]">
+              <span className="hidden text-[9px] font-mono-tabular uppercase tracking-[0.18em] text-[#8F703B] 2xl:block">
                 Overnight Debugging Agent
               </span>
             </div>
@@ -157,13 +157,13 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
               </Link>
             </nav>
           ) : (
-            <nav aria-label="Workspace navigation" className="hidden items-center gap-1 lg:flex">
+            <nav aria-label="Workspace navigation" className="hidden min-w-0 items-center gap-0.5 lg:flex">
               {signedInLinks.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   className={({ isActive }) =>
-                    `px-3 py-1.5 text-xs uppercase tracking-[0.12em] transition-colors ${
+                    `whitespace-nowrap px-2 py-1.5 text-[11px] uppercase tracking-[0.08em] transition-colors xl:px-2.5 ${
                       isActive
                         ? 'border-b-2 border-[#D4A24C] text-[#FFD07B]'
                         : 'text-[#9A968E] hover:text-[#F5F2EB]'
@@ -177,7 +177,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
           )}
 
           {/* Right Controls: Status Pill, Notifications Bell, Account Menu (signed in) or Mobile Menu */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             {user && (
               <>
                 {/* Global Status Pill */}

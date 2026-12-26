@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -7,90 +7,60 @@ import {
   CheckCircle2,
   GitPullRequest,
   Moon,
-  PauseOctagon,
+  Plus,
+  RefreshCw,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StatePanel } from '../components/ui/StatePanel';
-
-interface ShiftSummary {
-  id: string;
-  status: string;
-  isDryRun: boolean;
-  repoFullName: string;
-  branch: string;
-  budgetSpentUsd: number;
-  config: { budgetLimitUsd: number; maxPullRequests: number };
-  startedAt: string;
-  endsAt: string;
-  completedAt: string | null;
-  taskCounts: {
-    total: number;
-    queued: number;
-    fixing: number;
-    verifying: number;
-    done: number;
-    skipped: number;
-    needsYou: number;
-  };
-}
-
-interface WorkerRecord {
-  id: string;
-  slotName: string;
-  status: string;
-  currentTaskId: string | null;
-  lastHeartbeatAt: string;
-}
-
-interface MainEngineSummary {
-  engineDir: string | null;
-  engineSource: string;
-  scriptsPresent: boolean;
-  databaseConfigured: boolean;
-  postgresConnected: boolean;
-  migrationsApplied: string[];
-  mode: 'main_postgres_live' | 'sqlite_omega_fallback';
-  activeMainJob: {
-    id: string;
-    repo: string;
-    status: string;
-    budgetUsd: number;
-  } | null;
-  workers: Array<{ id: string; tirionOk: boolean; host?: string | null }>;
-  recentTasks: Array<{ id: string; file: string; status: string }>;
-  recentEvents?: Array<{ id: string; kind: string; worker: string | null; at: string }>;
-  runLogs: string[];
-  note: string;
-}
+import {
+  buildDashboardTopology,
+  type DashboardNodeId,
+  type IntegrationSummary,
+  type MainEngineSummary,
+  type PullRequestSummary,
+  type RepositorySummary,
+  type ShiftSummary,
+  type WorkerRecord,
+} from '../components/dashboard/types';
+import { TopologyCanvas } from '../components/dashboard/TopologyCanvas';
+import { InspectorDrawer } from '../components/dashboard/InspectorDrawer';
+import { TelemetryDock } from '../components/dashboard/TelemetryDock';
 
 export const DashboardPage: React.FC = () => {
   const { user, refreshSession } = useAuth();
   const [shifts, setShifts] = useState<ShiftSummary[]>([]);
   const [workers, setWorkers] = useState<WorkerRecord[]>([]);
+  const [repositories, setRepositories] = useState<RepositorySummary[]>([]);
+  const [pullRequests, setPullRequests] = useState<PullRequestSummary[]>([]);
   const [mainEngine, setMainEngine] = useState<MainEngineSummary | null>(null);
-  const [migrating, setMigrating] = useState(false);
-  const [repoCount, setRepoCount] = useState(0);
-  const [prReadyCount, setPrReadyCount] = useState(0);
+  const [integrations, setIntegrations] = useState<IntegrationSummary | null>(null);
+
+  const [selectedNodeId, setSelectedNodeId] = useState<DashboardNodeId>('core');
+  const [filterQuery, setFilterQuery] = useState('');
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
+  const [migrating, setMigrating] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [shiftsRes, reposRes, prsRes, engineRes] = await Promise.all([
+      const [shiftsRes, reposRes, prsRes, engineRes, integrationsRes] = await Promise.all([
         apiRequest<{ shifts: ShiftSummary[]; workers: WorkerRecord[] }>('/api/shifts'),
-        apiRequest<{ repositories: unknown[] }>('/api/repositories'),
-        apiRequest<{ pullRequests: Array<{ status: string }> }>('/api/pull-requests'),
+        apiRequest<{ repositories: RepositorySummary[] }>('/api/repositories'),
+        apiRequest<{ pullRequests: PullRequestSummary[] }>('/api/pull-requests'),
         apiRequest<{ engine: MainEngineSummary }>('/api/engine/status').catch(() => null),
+        apiRequest<IntegrationSummary>('/api/integrations').catch(() => null),
       ]);
       setShifts(shiftsRes.shifts);
       setWorkers(shiftsRes.workers);
-      setRepoCount(reposRes.repositories.length);
-      setPrReadyCount(prsRes.pullRequests.filter((p) => p.status === 'ready').length);
+      setRepositories(reposRes.repositories);
+      setPullRequests(prsRes.pullRequests);
       setMainEngine(engineRes?.engine ?? null);
+      setIntegrations(integrationsRes ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load dashboard.');
     } finally {
@@ -102,8 +72,22 @@ export const DashboardPage: React.FC = () => {
     void loadDashboard();
   }, [loadDashboard]);
 
-  const latestShift = shifts[0] ?? null;
-  const runningShift = shifts.find((s) => s.status === 'running' || s.status === 'pausing');
+  const topology = useMemo(
+    () =>
+      buildDashboardTopology({
+        githubUsername: user?.githubUsername ?? null,
+        shifts,
+        workers,
+        repositories,
+        pullRequests,
+        mainEngine,
+        integrations,
+      }),
+    [user?.githubUsername, shifts, workers, repositories, pullRequests, mainEngine, integrations],
+  );
+
+  const selectedNode =
+    topology.nodes.find((n) => n.id === selectedNodeId) ?? topology.nodes[0];
 
   const handleStopSafely = async (shiftId: string) => {
     setStopping(true);
@@ -132,367 +116,124 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
+  const { activeShift, latestShift, prReadyCount } = topology;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
-            Command Center
-          </span>
-          <h1 className="font-display mt-1 text-2xl tracking-[0.14em] text-[#F5F2EB]">
-            Dashboard
+    <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
+      {/* Top Floating Developer Header Dock */}
+      <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 border border-[#22201C] bg-[#09090B]/88 px-4 py-3 backdrop-blur-md">
+        <div className="min-w-0">
+          <h1 className="font-display text-lg tracking-[0.14em] text-[#F5F2EB] sm:text-xl">
+            Developer Dashboard
           </h1>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void loadDashboard()}
+            className="obsidian-btn flex items-center gap-1.5 px-2.5 py-1.5 font-mono-tabular text-[11px] uppercase tracking-[0.12em]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 text-[#D4A24C] ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+          <Link
+            to="/prescan"
+            className="obsidian-btn px-3 py-1.5 text-xs uppercase tracking-[0.14em]"
+          >
+            Pre-scan
+          </Link>
           <Link
             to="/setup"
-            className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+            className="obsidian-btn px-3 py-1.5 text-xs uppercase tracking-[0.14em]"
           >
             Setup Wizard
           </Link>
           <Link
             to="/night-shifts/new"
-            className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+            className="chamfer-sm gold-btn flex items-center gap-1.5 px-3.5 py-1.5 text-xs uppercase tracking-[0.14em]"
           >
-            Start night shift
+            <Plus className="h-3.5 w-3.5" />
+            New Shift
           </Link>
         </div>
       </div>
 
-      {/* Default GitHub Repo Callout */}
-      {user?.githubUsername && repoCount > 0 && (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border border-[#3F3421] bg-[#09090B] px-4 py-3 text-xs">
-          <span className="text-[#9A968E]">
-            Signed in via GitHub <span className="text-[#FFD07B]">@{user.githubUsername}</span>.
-            Default analysis target is pre-configured and editable anytime.
-          </span>
-          <Link to="/repositories" className="font-mono-tabular text-[#D4A24C] hover:text-[#FFD07B]">
-            Edit repository →
-          </Link>
-        </div>
-      )}
-
       <StatePanel loading={loading} error={error} onRetry={loadDashboard}>
-        {/* Top Hero Status Card answering: "what happened and what do I do now" */}
-        {runningShift ? (
-          <section className="hud-panel chamfer-box mb-8 border-[#D4A24C] p-6 sm:p-8">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-[#F5A642]">
-                  <Activity className="h-4 w-4" />
-                  <span className="font-mono-tabular text-xs uppercase tracking-[0.18em]">
-                    {runningShift.status === 'pausing' ? 'Stopping safely…' : 'Night Shift Running'}
-                  </span>
-                </div>
-                <h2 className="font-display mt-2 text-xl tracking-[0.12em] text-[#F5F2EB]">
-                  {runningShift.repoFullName} ({runningShift.branch})
-                </h2>
-              </div>
-
-              <div className="flex gap-2">
-                <Link
-                  to={`/night-shifts/${runningShift.id}`}
-                  className="chamfer-sm obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
-                >
-                  Open Live View
-                </Link>
-                <button
-                  type="button"
-                  disabled={stopping || runningShift.status === 'pausing'}
-                  onClick={() => handleStopSafely(runningShift.id)}
-                  className="chamfer-sm flex items-center gap-1.5 border border-[#E05A5A] bg-[#E05A5A]/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#E05A5A] hover:bg-[#E05A5A]/20 disabled:opacity-50"
-                >
-                  <PauseOctagon className="h-3.5 w-3.5" />
-                  Stop safely
-                </button>
-              </div>
-            </div>
-
-            {/* Live Progress & Metrics */}
-            <div className="mt-6 grid gap-4 sm:grid-cols-4">
-              <div className="hud-card p-4">
-                <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
-                  Tasks Done
-                </div>
-                <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#F5F2EB]">
-                  {runningShift.taskCounts.done} / {runningShift.taskCounts.total}
-                </div>
-              </div>
-              <div className="hud-card p-4">
-                <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
-                  Active Workers
-                </div>
-                <div className="font-mono-tabular mt-1 text-sm text-[#FFD07B]">
-                  {workers.filter((w) => w.status === 'busy').length} active / {workers.length} total
-                </div>
-              </div>
-              <div className="hud-card p-4">
-                <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
-                  Spend vs Budget
-                </div>
-                <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#D4A24C]">
-                  ${runningShift.budgetSpentUsd.toFixed(3)}{' '}
-                  <span className="text-xs text-[#9A968E]">
-                    / ${runningShift.config.budgetLimitUsd.toFixed(2)}
-                  </span>
-                </div>
-              </div>
-              <div className="hud-card p-4">
-                <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
-                  Time Remaining
-                </div>
-                <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#F5F2EB]">
-                  {Math.max(0, Math.round((Date.parse(runningShift.endsAt) - Date.now()) / 60000))}m
-                </div>
-              </div>
-            </div>
-          </section>
-        ) : latestShift ? (
-          <section className="hud-panel chamfer-box mb-8 p-6 sm:p-8">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-[#34D399]">
-                  {latestShift.taskCounts.needsYou > 0 ? (
-                    <AlertTriangle className="h-4 w-4 text-[#F5A642]" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
-                  )}
-                  <span className="font-mono-tabular text-xs uppercase tracking-[0.18em] text-[#D4A24C]">
-                    Latest Shift · {latestShift.status}
-                  </span>
-                </div>
-                <h2 className="font-display mt-2 text-xl tracking-[0.12em] text-[#F5F2EB]">
-                  {latestShift.repoFullName} ({latestShift.branch})
-                </h2>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {prReadyCount > 0 ? (
-                  <Link
-                    to="/pull-requests"
-                    className="chamfer-sm gold-btn flex items-center gap-2 px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
-                  >
-                    <GitPullRequest className="h-4 w-4" />
-                    Review pull requests ({prReadyCount})
-                  </Link>
-                ) : (
-                  <Link
-                    to="/night-shifts/new"
-                    className="chamfer-sm gold-btn flex items-center gap-2 px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
-                  >
-                    Start night shift
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
-                )}
-                <Link
-                  to="/reports"
-                  className="chamfer-sm obsidian-btn px-4 py-2.5 text-xs uppercase tracking-[0.14em]"
-                >
-                  Morning Report
-                </Link>
-              </div>
-            </div>
-
-            <div className="mt-6 grid gap-4 sm:grid-cols-4">
-              <div className="hud-card p-4">
-                <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
-                  Files Fixed &amp; Verified
-                </div>
-                <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#34D399]">
-                  {latestShift.taskCounts.done}
-                </div>
-              </div>
-              <div className="hud-card p-4">
-                <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
-                  Pull Requests Ready
-                </div>
-                <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#FFD07B]">
-                  {prReadyCount}
-                </div>
-              </div>
-              <div className="hud-card p-4">
-                <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
-                  Needs You
-                </div>
-                <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#E05A5A]">
-                  {latestShift.taskCounts.needsYou}
-                </div>
-              </div>
-              <div className="hud-card p-4">
-                <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
-                  Total Spend
-                </div>
-                <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#D4A24C]">
-                  ${latestShift.budgetSpentUsd.toFixed(4)}
-                </div>
-              </div>
-            </div>
-          </section>
-        ) : (
-          <section className="hud-panel chamfer-box mb-8 p-8">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="flex items-center gap-2 text-[#D4A24C]">
-                  <Moon className="h-4 w-4" />
-                  <span className="font-mono-tabular text-xs uppercase tracking-[0.18em]">
-                    Idle · No Night Shifts Run Yet
-                  </span>
-                </div>
-                <h2 className="font-display mt-2 text-xl tracking-[0.12em] text-[#F5F2EB]">
-                  Ready for your first overnight shift
-                </h2>
-                <p className="mt-2 max-w-xl text-sm text-[#9A968E]">
-                  {repoCount === 0
-                    ? 'Complete the 5-step Setup Wizard to link GitHub, SonarQube Cloud, and your model key.'
-                    : 'Your repository is registered. Run Pre-scan to verify tests and safe issues, then launch your first shift.'}
-                </p>
-              </div>
-              <Link
-                to={repoCount === 0 ? '/setup' : '/prescan'}
-                className="chamfer-sm gold-btn shrink-0 px-6 py-3 text-xs uppercase tracking-[0.16em]"
-              >
-                {repoCount === 0 ? 'Complete Setup' : 'Run Pre-scan'}
-              </Link>
-            </div>
-          </section>
-        )}
-
-        {/* Active Workers Overview */}
-        <section className="hud-panel chamfer-box p-6">
-          <h3 className="font-heading text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
-            Omega &amp; Tirion Worker Fleet
-          </h3>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {workers.map((w) => (
-              <div key={w.id} className="hud-card flex items-center justify-between p-4">
-                <div>
-                  <div className="font-mono-tabular text-xs font-semibold text-[#F5F2EB]">
-                    {w.slotName}
-                  </div>
-                  <div className="mt-1 font-mono-tabular text-[11px] text-[#9A968E]">
-                    Last heartbeat: {new Date(w.lastHeartbeatAt).toLocaleTimeString()}
-                  </div>
-                </div>
-                <span
-                  className="border px-2.5 py-0.5 font-mono-tabular text-[10px] uppercase tracking-wider"
-                  style={{
-                    borderColor: w.status === 'busy' ? '#F5A642' : '#34D399',
-                    color: w.status === 'busy' ? '#F5A642' : '#34D399',
-                  }}
-                >
-                  {w.status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Main Branch Omega + PostgreSQL Backend Bridge */}
-        {mainEngine && (
-          <section className="hud-panel chamfer-box mt-6 p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="font-heading text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
-                  Main Engine Bridge (Omega / Tirion / PostgreSQL)
-                </h3>
-                <p className="mt-1 text-xs text-[#9A968E]">{mainEngine.note}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className="border px-2.5 py-1 font-mono-tabular text-[10px] uppercase tracking-wider"
-                  style={{
-                    borderColor: mainEngine.postgresConnected ? '#34D399' : '#D4A24C',
-                    color: mainEngine.postgresConnected ? '#34D399' : '#FFD07B',
-                  }}
-                >
-                  {mainEngine.postgresConnected ? 'MAIN POSTGRES LIVE' : 'SQLITE OMEGA MODE'}
-                </span>
-                {mainEngine.postgresConnected && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={migrating}
-                      onClick={handleRunMainMigrations}
-                      className="chamfer-sm obsidian-btn px-3 py-1.5 text-[11px] uppercase tracking-wider"
-                    >
-                      {migrating ? 'Migrating…' : 'Sync DB Migrations'}
-                    </button>
-                    {mainEngine.activeMainJob && (
-                      <a
-                        href={`/api/engine/proof?jobId=${encodeURIComponent(mainEngine.activeMainJob.id)}&format=markdown`}
-                        className="chamfer-sm obsidian-btn px-3 py-1.5 text-[11px] uppercase tracking-wider"
-                      >
-                        Download 6h Proof
-                      </a>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-4">
-              <div className="hud-card p-3">
-                <div className="font-mono-tabular text-[10px] uppercase text-[#8F703B]">
-                  Engine Modules
-                </div>
-                <div className="font-mono-tabular mt-1 text-xs text-[#F5F2EB]">
-                  {mainEngine.scriptsPresent ? 'Control + Worker Ready' : 'Not detected'}
-                </div>
-              </div>
-              <div className="hud-card p-3">
-                <div className="font-mono-tabular text-[10px] uppercase text-[#8F703B]">
-                  PG Migrations
-                </div>
-                <div className="font-mono-tabular mt-1 text-xs text-[#FFD07B]">
-                  {mainEngine.migrationsApplied.length} applied
-                </div>
-              </div>
-              <div className="hud-card p-3">
-                <div className="font-mono-tabular text-[10px] uppercase text-[#8F703B]">
-                  PG Active Job
-                </div>
-                <div className="font-mono-tabular mt-1 truncate text-xs text-[#F5F2EB]">
-                  {mainEngine.activeMainJob
-                    ? `#${mainEngine.activeMainJob.id} · ${mainEngine.activeMainJob.status}`
-                    : 'No job submitted'}
-                </div>
-              </div>
-              <div className="hud-card p-3">
-                <div className="font-mono-tabular text-[10px] uppercase text-[#8F703B]">
-                  Engine Run Logs
-                </div>
-                <div className="font-mono-tabular mt-1 text-xs text-[#9A968E]">
-                  {mainEngine.runLogs.length} file(s)
-                </div>
-              </div>
-            </div>
-
-            {mainEngine.postgresConnected && (mainEngine.recentEvents?.length ?? 0) > 0 && (
-              <div className="mt-4 border-t border-[#22201C] pt-4">
-                <div className="font-mono-tabular text-[10px] uppercase tracking-wider text-[#8F703B]">
-                  Live Main Engine Events
-                </div>
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {mainEngine.recentEvents!.slice(0, 4).map((ev) => (
-                    <div
-                      key={ev.id}
-                      className="flex items-center justify-between border border-[#22201C] bg-[#09090B] px-3 py-2 font-mono-tabular text-[11px]"
-                    >
-                      <span className="text-[#FFD07B]">
-                        {ev.kind}
-                        {ev.worker ? ` · ${ev.worker}` : ''}
-                      </span>
-                      <span className="text-[#9A968E]">
-                        {new Date(ev.at).toLocaleTimeString()}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+        {/* Calm 8AM / 3AM Shift Headline Strip */}
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 border border-[#22201C] bg-[#09090B]/90 px-4 py-2">
+          <div className="flex items-center gap-3">
+            {activeShift || mainEngine?.activeMainJob?.status === 'running' ? (
+              <Activity className="h-4 w-4 text-[#F5A642]" />
+            ) : latestShift?.taskCounts.needsYou ? (
+              <AlertTriangle className="h-4 w-4 text-[#F5A642]" />
+            ) : latestShift ? (
+              <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
+            ) : (
+              <Moon className="h-4 w-4 text-[#D4A24C]" />
             )}
-          </section>
-        )}
+            <div className="text-xs">
+              <span className="font-mono-tabular uppercase tracking-[0.14em] text-[#FFD07B]">
+                {activeShift
+                  ? `Active Night Shift · ${activeShift.repoFullName} (${activeShift.branch})`
+                  : mainEngine?.activeMainJob
+                    ? `Main Engine Job #${mainEngine.activeMainJob.id} · ${mainEngine.activeMainJob.repo}`
+                    : latestShift
+                      ? `Latest Shift (${latestShift.status}) · ${latestShift.repoFullName}`
+                      : repositories.length === 0
+                        ? 'Idle · Complete Setup Wizard to register your target repository'
+                        : 'Idle · Repository armed for Pre-scan and overnight cleanup'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {prReadyCount > 0 && (
+              <Link
+                to="/pull-requests"
+                className="chamfer-sm gold-btn flex items-center gap-1.5 px-3.5 py-1.5 text-[11px] uppercase tracking-[0.14em]"
+              >
+                <GitPullRequest className="h-3.5 w-3.5" />
+                Review PRs ({prReadyCount})
+              </Link>
+            )}
+            {activeShift && (
+              <Link
+                to={`/night-shifts/${activeShift.id}`}
+                className="chamfer-sm obsidian-btn flex items-center gap-1.5 px-3.5 py-1.5 text-[11px] uppercase tracking-[0.12em]"
+              >
+                Live Telemetry <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {/* Core Mission-Control Workspace: Unified Spatial Constellation + Floating Inspector Drawer */}
+        <div className="grid grid-cols-1 items-stretch gap-5 xl:grid-cols-[minmax(0,1fr)_350px]">
+          <TopologyCanvas
+            nodes={topology.nodes}
+            selectedId={selectedNode.id}
+            onSelectNode={setSelectedNodeId}
+            filterQuery={filterQuery}
+          />
+
+          <InspectorDrawer
+            node={selectedNode}
+            runningShift={activeShift}
+            mainEngine={mainEngine}
+            stopping={stopping}
+            migrating={migrating}
+            onStopSafely={handleStopSafely}
+            onRunMigrations={handleRunMainMigrations}
+          />
+        </div>
+
+        {/* Bottom Command & Quick Navigation Dock */}
+        <TelemetryDock
+          filterQuery={filterQuery}
+          onFilterChange={setFilterQuery}
+          onSelectNode={setSelectedNodeId}
+        />
       </StatePanel>
     </div>
   );

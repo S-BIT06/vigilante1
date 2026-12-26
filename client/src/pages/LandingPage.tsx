@@ -101,6 +101,7 @@ const DepthStage: React.FC<{
 };
 
 export const LandingPage: React.FC<{ introCompleted: boolean }> = ({ introCompleted }) => {
+  const prefersReducedMotion = useReducedMotion();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [depthMeters, setDepthMeters] = useState(0);
   const [activeWaypoint, setActiveWaypoint] = useState('hero-stage');
@@ -165,35 +166,65 @@ export const LandingPage: React.FC<{ introCompleted: boolean }> = ({ introComple
       {/* Centralized Hero Stage */}
       <section
         id="hero-stage"
-        className="flex min-h-[calc(100vh-76px)] flex-col items-center justify-center py-8 text-center"
+        className="relative flex min-h-[calc(100vh-76px)] flex-col items-center justify-center py-8 text-center"
       >
-        <div className="mb-4 inline-flex items-center gap-2 border border-[#3F3421] bg-[#09090B]/90 px-3.5 py-1 backdrop-blur-sm">
-          <Moon className="h-3.5 w-3.5 text-[#F5A642]" />
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#D4A24C]">
-            Overnight Debugging Agent
-          </span>
-        </div>
+        {/* Synchronized warm obsidian-gold bloom that welcomes the intro dissolve */}
+        <motion.div
+          aria-hidden="true"
+          initial={false}
+          animate={
+            introCompleted && !prefersReducedMotion
+              ? { opacity: [0.15, 0.9, 0.65], scale: [0.88, 1.04, 1] }
+              : { opacity: introCompleted ? 0.65 : 0.1 }
+          }
+          transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+          className="pointer-events-none absolute top-10 h-72 w-[38rem] max-w-full rounded-full blur-3xl"
+          style={{
+            background:
+              'radial-gradient(circle at center, rgba(212, 162, 76, 0.18) 0%, rgba(245, 166, 66, 0.06) 45%, transparent 75%)',
+          }}
+        />
 
-        <h1 className="font-display gold-gradient-text text-4xl font-bold tracking-[0.2em] sm:text-6xl">
-          VIGILANTE
-        </h1>
+        <motion.div
+          initial={false}
+          animate={
+            prefersReducedMotion
+              ? { opacity: 1 }
+              : introCompleted
+                ? { opacity: 1, scale: 1, y: 0 }
+                : { opacity: 0.25, scale: 0.97, y: 12 }
+          }
+          transition={{ duration: 0.68, ease: [0.22, 1, 0.36, 1] }}
+          className="relative z-[1] flex w-full flex-col items-center"
+        >
+          <div className="mb-4 inline-flex items-center gap-2 border border-[#3F3421] bg-[#09090B]/90 px-3.5 py-1 backdrop-blur-sm">
+            <Moon className="h-3.5 w-3.5 text-[#F5A642]" />
+            <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#D4A24C]">
+              Overnight Debugging Agent
+            </span>
+          </div>
 
-        <p className="font-tagline mt-4 max-w-2xl text-xl font-medium leading-relaxed text-[#F5F2EB] sm:text-2xl">
-          Clock out with tech debt. Wake up to clean PRs.
-        </p>
+          <h1 className="font-display gold-gradient-text text-4xl font-bold tracking-[0.2em] sm:text-6xl">
+            VIGILANTE
+          </h1>
 
-        <div className="mt-7 flex justify-center">
-          <Link
-            to="/signup"
-            className="chamfer-sm gold-btn px-8 py-3.5 text-xs uppercase tracking-[0.18em]"
-          >
-            Get started
-          </Link>
-        </div>
+          <p className="font-tagline mt-4 max-w-2xl text-xl font-medium leading-relaxed text-[#F5F2EB] sm:text-2xl">
+            Clock out with tech debt. Wake up to clean PRs.
+          </p>
 
-        <div className="mt-10 w-full">
-          <DemoVideoPlayer introCompleted={introCompleted} />
-        </div>
+          <div className="mt-7 flex justify-center">
+            <Link
+              to="/signup"
+              className="chamfer-sm gold-btn px-8 py-3.5 text-xs uppercase tracking-[0.18em]"
+            >
+              Get started
+            </Link>
+          </div>
+
+          <div className="mt-10 w-full">
+            <DemoVideoPlayer introCompleted={introCompleted} />
+          </div>
+        </motion.div>
       </section>
 
       {/* 1. Four Steps */}
