@@ -137,8 +137,8 @@ export const PreScanPage: React.FC = () => {
               Ready to scan {repoFullName}
             </h2>
             <p className="mt-2 text-sm text-[#9A968E]">
-              Run the live checklist to verify access, tokens, tests, CI, branch protection,
-              workers, and exact safe SonarQube issues.
+              Check access, tokens, tests, branch protection, your server, and what a shift would
+              fix.
             </p>
             <button
               type="button"

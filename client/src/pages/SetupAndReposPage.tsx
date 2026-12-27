@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, CheckCircle2, Edit3, Github, KeyRound, Loader2, Shield } from 'lucide-react';
-import { DEFAULT_MODEL_CATALOG, DEFAULT_SAFE_SONAR_RULES } from '@vigilante/shared';
+import { Check, CheckCircle2, Edit3, Github, Loader2, Shield } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StatePanel } from '../components/ui/StatePanel';
@@ -13,6 +12,7 @@ interface RepoRecord {
   fullName: string;
   selectedBranch: string;
   sonarProjectKey: string | null;
+  sonarOrg: string | null;
   allowedRules: string[];
   excludedPaths: string[];
   isDefaultFromGithub: boolean;
@@ -21,7 +21,6 @@ interface RepoRecord {
 interface IntegrationsState {
   github: { connected: boolean; username?: string; last4?: string };
   sonarqube: { connected: boolean; last4?: string };
-  llmDefault: { connected: boolean; provider?: string; modelName?: string; last4?: string };
 }
 
 interface GitHubRepoOption {
@@ -44,11 +43,11 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
   const [ghRepos, setGhRepos] = useState<GitHubRepoOption[]>([]);
   const [suggestedDefault, setSuggestedDefault] = useState<string | null>(null);
 
-  // Resumable wizard step (1..5) persisted per user in localStorage
+  // Resumable wizard step (1..4) persisted per user in localStorage
   const stepStorageKey = user ? `vigilante_setup_step_${user.id}` : 'vigilante_setup_step';
   const [step, setStep] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem(stepStorageKey) || '1');
-    return saved >= 1 && saved <= 5 ? saved : 1;
+    return saved >= 1 && saved <= 4 ? saved : 1;
   });
 
   // Form states
@@ -58,9 +57,9 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
   const [ownerInput, setOwnerInput] = useState('');
   const [repoInput, setRepoInput] = useState('');
   const [branchInput, setBranchInput] = useState('main');
-  const [modelProvider, setModelProvider] = useState<'openai' | 'anthropic' | 'gemini'>('openai');
-  const [modelName, setModelName] = useState('gpt-4o-mini');
-  const [modelApiKey, setModelApiKey] = useState('');
+  const [sonarOrg, setSonarOrg] = useState('');
+  // The connected repository being edited; null while a new one is added
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -70,7 +69,26 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
     window.localStorage.setItem(stepStorageKey, String(next));
   };
 
-  const loadData = useCallback(async () => {
+  const editRepo = (repo: RepoRecord) => {
+    setEditingId(repo.id);
+    setOwnerInput(repo.githubOwner);
+    setRepoInput(repo.githubName);
+    setBranchInput(repo.selectedBranch);
+    setSonarProjectKey(repo.sonarProjectKey || '');
+    setSonarOrg(repo.sonarOrg || '');
+  };
+
+  const addAnotherRepo = () => {
+    setEditingId(null);
+    setOwnerInput(user?.defaultGithubOwner || '');
+    setRepoInput('');
+    setBranchInput('main');
+    setSonarProjectKey('');
+    setSonarOrg('');
+    setFeedback(null);
+  };
+
+  const loadData = useCallback(async (keepId?: string) => {
     setLoading(true);
     setError(null);
     try {
@@ -95,12 +113,9 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
       setGhRepos(ghRes.repos || []);
       setSuggestedDefault(ghRes.suggestedDefaultRepo ?? null);
 
-      const primary = repoRes.repositories[0];
-      if (primary) {
-        setOwnerInput(primary.githubOwner);
-        setRepoInput(primary.githubName);
-        setBranchInput(primary.selectedBranch);
-        setSonarProjectKey(primary.sonarProjectKey || '');
+      const shown = repoRes.repositories.find((r) => r.id === keepId) ?? repoRes.repositories[0];
+      if (shown) {
+        editRepo(shown);
       } else if (ghRes.repos?.[0]) {
         setOwnerInput(ghRes.repos[0].owner);
         setRepoInput(ghRes.repos[0].name);
@@ -147,7 +162,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
     try {
       await apiRequest('/api/integrations/sonarqube', {
         method: 'POST',
-        body: JSON.stringify({ token: sonarToken, projectKey: sonarProjectKey || undefined }),
+        body: JSON.stringify({ token: sonarToken }),
       });
       setSonarToken('');
       await loadData();
@@ -165,35 +180,31 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
     setBusyMsg('Saving target repository…');
     setFeedback(null);
     try {
-      const primary = repos[0];
-      if (primary) {
-        await apiRequest(`/api/repositories/${primary.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            githubOwner: ownerInput,
-            githubName: repoInput,
-            selectedBranch: branchInput,
-            sonarProjectKey: sonarProjectKey || null,
-          }),
-        });
-      } else {
-        await apiRequest('/api/repositories', {
-          method: 'POST',
-          body: JSON.stringify({
-            githubOwner: ownerInput,
-            githubName: repoInput,
-            selectedBranch: branchInput,
-            defaultBranch: branchInput,
-            sonarProjectKey: sonarProjectKey || undefined,
-            allowedRules: [...DEFAULT_SAFE_SONAR_RULES],
-            isDefaultFromGithub:
-              Boolean(user?.defaultGithubOwner) &&
-              ownerInput.toLowerCase() === user?.defaultGithubOwner?.toLowerCase(),
-          }),
-        });
-      }
-      await loadData();
-      setFeedback({ kind: 'ok', text: `Target repository updated to ${ownerInput}/${repoInput} (${branchInput}).` });
+      const choices = {
+        githubOwner: ownerInput,
+        githubName: repoInput,
+        selectedBranch: branchInput,
+      };
+      const { repository } = editingId
+        ? await apiRequest<{ repository: RepoRecord }>(`/api/repositories/${editingId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              ...choices,
+              sonarProjectKey: sonarProjectKey || null,
+              sonarOrg: sonarOrg || null,
+            }),
+          })
+        : await apiRequest<{ repository: RepoRecord }>('/api/repositories', {
+            method: 'POST',
+            body: JSON.stringify({
+              ...choices,
+              defaultBranch: branchInput,
+              sonarProjectKey: sonarProjectKey || undefined,
+              sonarOrg: sonarOrg || undefined,
+            }),
+          });
+      await loadData(repository.id);
+      setFeedback({ kind: 'ok', text: `${ownerInput}/${repoInput} (${branchInput}) is connected.` });
       if (mode === 'setup') setWizardStep(4);
     } catch (err) {
       setFeedback({ kind: 'err', text: err instanceof Error ? err.message : 'Could not save repository.' });
@@ -202,36 +213,12 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
     }
   };
 
-  const handleSaveModel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusyMsg('Running tool-calling handshake…');
-    setFeedback(null);
-    try {
-      await apiRequest('/api/integrations/llm', {
-        method: 'POST',
-        body: JSON.stringify({
-          provider: modelProvider,
-          modelName,
-          apiKey: modelApiKey,
-        }),
-      });
-      setModelApiKey('');
-      await loadData();
-      setFeedback({ kind: 'ok', text: `Model ${modelName} verified and encrypted.` });
-      if (mode === 'setup') setWizardStep(5);
-    } catch (err) {
-      setFeedback({ kind: 'err', text: err instanceof Error ? err.message : 'Model connection failed.' });
-    } finally {
-      setBusyMsg(null);
-    }
-  };
-
+  const editingRepo = repos.find((r) => r.id === editingId);
   const stepsMeta = [
     { num: 1, label: 'Connect GitHub', done: Boolean(integrations?.github.connected) },
     { num: 2, label: 'SonarQube Cloud', done: Boolean(integrations?.sonarqube.connected) },
     { num: 3, label: 'Repo & Branch', done: repos.length > 0 },
-    { num: 4, label: 'Choose Model', done: Boolean(integrations?.llmDefault.connected) },
-    { num: 5, label: 'Pre-Scan', done: false },
+    { num: 4, label: 'Pre-Scan', done: false },
   ];
 
   return (
@@ -245,9 +232,9 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
             {mode === 'setup' ? 'Configure Night Shift' : 'Repositories'}
           </h1>
         </div>
-        {repos[0] && (
+        {editingId && (
           <Link
-            to={`/prescan?repoId=${repos[0].id}`}
+            to={`/prescan?repoId=${editingId}`}
             className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
           >
             Run Pre-scan
@@ -255,9 +242,9 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
         )}
       </div>
 
-      <StatePanel loading={loading} error={error} onRetry={loadData}>
+      <StatePanel loading={loading} error={error} onRetry={() => void loadData()}>
         {/* Wizard Progress Bar */}
-        <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {stepsMeta.map((s) => {
             const active = mode === 'setup' && step === s.num;
             return (
@@ -324,7 +311,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                 )}
               </div>
               <p className="mt-2 text-sm text-[#9A968E]">
-                Least-privilege access to inspect repository checks and open verified pull requests.
+                Vigilante needs to read the code, push fix branches, and open draft pull requests.
               </p>
 
               <div className="mt-4 flex flex-wrap gap-3">
@@ -389,34 +376,19 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
               </div>
 
               <form onSubmit={handleSaveSonar} className="mt-4 space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="sonar-token" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
-                      SonarQube Cloud Token
-                    </label>
-                    <input
-                      id="sonar-token"
-                      type="password"
-                      required={!integrations?.sonarqube.connected}
-                      value={sonarToken}
-                      onChange={(e) => setSonarToken(e.target.value)}
-                      placeholder="squ_..."
-                      className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="sonar-key" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
-                      SonarQube Project Key
-                    </label>
-                    <input
-                      id="sonar-key"
-                      type="text"
-                      value={sonarProjectKey}
-                      onChange={(e) => setSonarProjectKey(e.target.value)}
-                      placeholder="owner_repository"
-                      className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
-                    />
-                  </div>
+                <div>
+                  <label htmlFor="sonar-token" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                    SonarQube Cloud Token
+                  </label>
+                  <input
+                    id="sonar-token"
+                    type="password"
+                    required={!integrations?.sonarqube.connected}
+                    value={sonarToken}
+                    onChange={(e) => setSonarToken(e.target.value)}
+                    placeholder="squ_..."
+                    className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                  />
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -446,15 +418,44 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                 <div className="flex items-center gap-2.5">
                   <Edit3 className="h-5 w-5 text-[#D4A24C]" />
                   <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
-                    3. Target Repository &amp; Branch
+                    3. Repositories
                   </h2>
                 </div>
-                {user?.githubUsername && (
-                  <span className="border border-[#3F3421] bg-[#09090B] px-2.5 py-1 font-mono-tabular text-[11px] text-[#FFD07B]">
-                    Defaulted from GitHub (@{user.githubUsername}) · Editable
-                  </span>
+                {repos.length > 0 && editingId && (
+                  <button
+                    type="button"
+                    onClick={addAnotherRepo}
+                    className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                  >
+                    Connect another
+                  </button>
                 )}
               </div>
+
+              {repos.length > 0 && (
+                <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Connected repositories">
+                  {repos.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      aria-pressed={r.id === editingId}
+                      onClick={() => editRepo(r)}
+                      className={`border px-3 py-2 font-mono-tabular text-xs ${
+                        r.id === editingId
+                          ? 'border-[#D4A24C] bg-[#D4A24C]/15 text-[#FFD07B]'
+                          : 'border-[#22201C] bg-[#09090B] text-[#9A968E] hover:text-[#F5F2EB]'
+                      }`}
+                    >
+                      {r.fullName} ({r.selectedBranch})
+                    </button>
+                  ))}
+                  {!editingId && (
+                    <span className="border border-dashed border-[#D4A24C] px-3 py-2 font-mono-tabular text-xs text-[#FFD07B]">
+                      New repository
+                    </span>
+                  )}
+                </div>
+              )}
 
               {ghRepos.length > 0 && (
                 <div className="mt-4">
@@ -470,6 +471,8 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                         setOwnerInput(picked.owner);
                         setRepoInput(picked.name);
                         setBranchInput(picked.defaultBranch || 'main');
+                        // Another repository has another SonarQube project
+                        setSonarProjectKey('');
                       }
                     }}
                     className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2.5 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
@@ -530,6 +533,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                   </div>
                 </div>
 
+                <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="repo-sonar-key" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
                     SonarQube Project Key
@@ -543,13 +547,26 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                     className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
                   />
                 </div>
+                <div>
+                  <label htmlFor="repo-sonar-org" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                    SonarQube Organization (found for you if empty)
+                  </label>
+                  <input
+                    id="repo-sonar-org"
+                    type="text"
+                    value={sonarOrg}
+                    onChange={(e) => setSonarOrg(e.target.value)}
+                    className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                  />
+                </div>
+                </div>
 
                 <div className="flex gap-2">
                   <button
                     type="submit"
                     className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
                   >
-                    Save Repository Target
+                    {editingId ? 'Save changes' : 'Connect repository'}
                   </button>
                   {mode === 'setup' && repos[0] && (
                     <button
@@ -565,101 +582,24 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
             </section>
           )}
 
-          {/* Step 4: Model Selection */}
-          {(mode === 'repositories' || step === 4) && (
-            <section className="hud-panel chamfer-box p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <KeyRound className="h-5 w-5 text-[#D4A24C]" />
-                  <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
-                    4. Choose Model &amp; Key
-                  </h2>
-                </div>
-                {integrations?.llmDefault.connected && (
-                  <span className="font-mono-tabular text-xs text-[#34D399]">
-                    {integrations.llmDefault.modelName} (••••{integrations.llmDefault.last4})
-                  </span>
-                )}
-              </div>
-
-              <form onSubmit={handleSaveModel} className="mt-4 space-y-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="model-preset" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
-                      Model Preset (Default Preselected)
-                    </label>
-                    <select
-                      id="model-preset"
-                      value={`${modelProvider}:${modelName}`}
-                      onChange={(e) => {
-                        const [p, m] = e.target.value.split(':');
-                        setModelProvider(p as 'openai' | 'anthropic' | 'gemini');
-                        setModelName(m);
-                      }}
-                      className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
-                    >
-                      {DEFAULT_MODEL_CATALOG.map((m) => (
-                        <option key={m.id} value={`${m.provider}:${m.id}`}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="model-api-key" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
-                      Provider API Key (Encrypted at rest)
-                    </label>
-                    <input
-                      id="model-api-key"
-                      type="password"
-                      required={!integrations?.llmDefault.connected}
-                      value={modelApiKey}
-                      onChange={(e) => setModelApiKey(e.target.value)}
-                      placeholder="sk-..."
-                      className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    type="submit"
-                    className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
-                  >
-                    Test &amp; Save Model Key
-                  </button>
-                  {mode === 'setup' && integrations?.llmDefault.connected && (
-                    <button
-                      type="button"
-                      onClick={() => setWizardStep(5)}
-                      className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
-                    >
-                      Continue to Pre-scan
-                    </button>
-                  )}
-                </div>
-              </form>
-            </section>
-          )}
-
-          {/* Step 5: Launch Pre-Scan */}
-          {mode === 'setup' && step === 5 && (
+          {/* Step 4: Launch Pre-Scan */}
+          {mode === 'setup' && step === 4 && (
             <section className="hud-panel chamfer-box p-6">
               <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
-                5. Run Pre-Scan Readiness Check
+                4. Run Pre-Scan Readiness Check
               </h2>
               <p className="mt-2 text-sm text-[#9A968E]">
-                Before launching a night shift, Vigilante verifies repository access, SonarQube,
-                model quota, CI, branch protection, workers, and exact safe issues.
+                Before launching a night shift, Vigilante checks repository access, SonarQube,
+                branch protection, your server, and what it would fix.
               </p>
               <div className="mt-5">
-                {repos[0] ? (
+                {editingRepo ? (
                   <button
                     type="button"
-                    onClick={() => navigate(`/prescan?repoId=${repos[0].id}`)}
+                    onClick={() => navigate(`/prescan?repoId=${editingRepo.id}`)}
                     className="chamfer-sm gold-btn px-6 py-3 text-xs uppercase tracking-[0.16em]"
                   >
-                    Open Pre-Scan for {repos[0].fullName}
+                    Open Pre-Scan for {editingRepo.fullName}
                   </button>
                 ) : (
                   <button
