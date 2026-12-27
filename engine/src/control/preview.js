@@ -1,5 +1,5 @@
 // @ts-check
-import { createSonarClient, toBareRuleKey } from "../shared/sonar.js";
+import { SonarError, createSonarClient, toBareRuleKey } from "../shared/sonar.js";
 import { classifyIssues, exclusionsFrom, rankFiles } from "./planner.js";
 import { loadRules, rulesForJob } from "./rules.js";
 
@@ -32,6 +32,21 @@ function countRules(rules) {
 }
 
 /**
+ * A repository that was never scanned has no project at SonarQube; the first scan creates it.
+ * @template T
+ * @param {Promise<T[]>} request
+ * @returns {Promise<T[]>}
+ */
+async function noneWhenUnknown(request) {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof SonarError && error.status === 404) return [];
+    throw error;
+  }
+}
+
+/**
  * @param {{ sonar: { hostUrl: string, token: string, organization: string, projectKey: string }, answers: unknown, fetch?: typeof fetch }} args
  *   answers holds the choices of the shift: allowedRules and excludedFiles.
  * @returns {Promise<ShiftPreview>}
@@ -39,8 +54,8 @@ function countRules(rules) {
 export async function previewShift({ sonar: { projectKey, ...connection }, answers, fetch }) {
   const sonar = createSonarClient({ ...connection, fetch });
   const [analyses, issues, defaults] = await Promise.all([
-    sonar.projectAnalyses({ projectKey }),
-    sonar.searchIssues({ projectKey, impactSoftwareQualities: ["MAINTAINABILITY"], impactSeverities: ["LOW", "MEDIUM"], resolved: false }),
+    noneWhenUnknown(sonar.projectAnalyses({ projectKey })),
+    noneWhenUnknown(sonar.searchIssues({ projectKey, impactSoftwareQualities: ["MAINTAINABILITY"], impactSeverities: ["LOW", "MEDIUM"], resolved: false })),
     loadRules()
   ]);
   const rules = rulesForJob(defaults, answers);

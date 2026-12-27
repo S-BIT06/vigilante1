@@ -1,31 +1,83 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { startShiftSchema } from '@vigilante/shared';
 import type { VigilanteDb } from '../db/index.js';
-import {
-  encryptedCredentials,
-  nightShifts,
-  preScans,
-  repositories,
-  shiftEvents,
-  shiftTasks,
-  workers,
-} from '../db/schema.js';
-import { decryptSecret } from '../security/crypto.js';
+import { nightShifts, repositories, shiftEvents, shiftTasks, workers } from '../db/schema.js';
 import { makeRequireAuth } from '../security/authMiddleware.js';
-import { fetchSonarSafeIssues, type SonarIssue } from '../services/sonarqube.js';
-import { shiftEventBus } from '../worker/eventBus.js';
-import type { OmegaEngine } from '../worker/omega.js';
 import {
-  syncShiftStartToMainEngine,
-  syncShiftStopToMainEngine,
-} from '../services/mainEngineBridge.js';
+  connectionFor,
+  forbiddenRules,
+  previewShift,
+  ShiftBlocked,
+  shiftWarnings,
+  startEngineShift,
+  stopEngineShift,
+  type ShiftPreview,
+} from '../services/engineShifts.js';
+import { shiftEventBus } from '../services/eventBus.js';
+import type { ShiftMirror } from '../services/shiftMirror.js';
+import { finishShiftReport } from '../services/shiftReports.js';
+
+function countsOf({ analysed, found, qualifying, files, notAllowed }: ShiftPreview) {
+  return { analysed, found, qualifying, files: files.length, notAllowed };
+}
+
+/** A dry run changes nothing: it is saved as an ended shift that lists what would be fixed. */
+async function saveDryRun(
+  db: VigilanteDb,
+  shift: { userId: string; repositoryId: string; configJson: string },
+  preview: ShiftPreview,
+): Promise<string> {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  await db.insert(nightShifts).values({
+    ...shift,
+    id,
+    status: 'completed',
+    isDryRun: true,
+    startedAt: now,
+    endsAt: now,
+    completedAt: now,
+    createdAt: now,
+  });
+  for (const { file, issues } of preview.files) {
+    await db.insert(shiftTasks).values({
+      id: crypto.randomUUID(),
+      shiftId: id,
+      userId: shift.userId,
+      repositoryId: shift.repositoryId,
+      sonarIssueKey: issues.map((issue) => issue.key).join(','),
+      sonarRule: [...new Set(issues.map((issue) => issue.rule))].join(', '),
+      sonarMessage: [...new Set(issues.map((issue) => issue.message))].join(', '),
+      filePath: file,
+      lineNumber: issues[0]?.line ?? 1,
+      status: 'skipped',
+      failureReason: 'Dry run: this would be fixed. Nothing was changed.',
+      userActionHint: 'Start a night shift to fix it.',
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  await db.insert(shiftEvents).values({
+    id: crypto.randomUUID(),
+    shiftId: id,
+    userId: shift.userId,
+    eventType: 'info',
+    title: 'Dry run finished',
+    detail: preview.analysed
+      ? `${preview.qualifying} issue(s) in ${preview.files.length} file(s) would be fixed. Nothing was changed.`
+      : 'SonarQube has not scanned this repository yet. The first night shift scans it before fixing anything.',
+    createdAt: now,
+  });
+  await finishShiftReport(db, id);
+  return id;
+}
 
 export function registerShiftRoutes(
   app: FastifyInstance,
   db: VigilanteDb,
-  omega: OmegaEngine,
+  mirror: ShiftMirror,
 ) {
   const requireAuth = makeRequireAuth(db);
 
@@ -92,133 +144,83 @@ export function registerShiftRoutes(
       return reply.status(404).send({ error: 'Repository not found.' });
     }
 
-    // Prevent concurrent running shift for same user
     const activeRows = await db
       .select()
       .from(nightShifts)
       .where(
-        and(eq(nightShifts.userId, request.auth!.userId), eq(nightShifts.status, 'running')),
+        and(eq(nightShifts.repositoryId, repo.id), inArray(nightShifts.status, ['running', 'pausing'])),
       )
       .limit(1);
-    if (activeRows.length > 0) {
+    if (!body.isDryRun && activeRows.length > 0) {
       return reply.status(409).send({
-        error: 'A night shift is already running. Stop it safely before starting another.',
+        error: `A night shift is already running on ${repo.fullName}. Stop it safely before starting another.`,
       });
     }
 
-    // Gather real SonarQube issues from live SonarQube API or latest Pre-scan
-    const rejectedPatterns = JSON.parse(repo.rejectedPatternsJson) as string[];
-    const combinedExclusions = [...body.excludedFiles, ...rejectedPatterns];
-
-    let issues: SonarIssue[] = [];
-    const sonarCreds = await db
-      .select()
-      .from(encryptedCredentials)
-      .where(
-        and(
-          eq(encryptedCredentials.userId, request.auth!.userId),
-          eq(encryptedCredentials.kind, 'sonarqube'),
-        ),
-      )
-      .limit(1);
-
-    if (sonarCreds[0] && repo.sonarProjectKey) {
-      try {
-        issues = await fetchSonarSafeIssues({
-          token: decryptSecret(sonarCreds[0]),
-          projectKey: repo.sonarProjectKey,
-          branch: repo.selectedBranch,
-          allowedRules: body.allowedRules,
-          excludedPaths: combinedExclusions,
+    const choices = { allowedRules: body.allowedRules, excludedFiles: body.excludedFiles };
+    try {
+      const forbidden = await forbiddenRules(body.allowedRules);
+      if (forbidden.length > 0) {
+        return reply.status(400).send({
+          error: `Vigilante never fixes ${forbidden.join(', ')} on its own. Remove it to start.`,
         });
-      } catch {
-        // Fallback to latest pre-scan real issues if Sonar API momentarily unavailable
       }
-    }
-
-    if (issues.length === 0) {
-      const scanRows = await db
-        .select()
-        .from(preScans)
-        .where(
-          and(eq(preScans.repositoryId, repo.id), eq(preScans.userId, request.auth!.userId)),
-        )
-        .orderBy(desc(preScans.createdAt))
-        .limit(1);
-      if (scanRows[0]) {
-        const parsedScan = JSON.parse(scanRows[0].issuesSummaryJson) as {
-          issues?: SonarIssue[];
-        };
-        issues = (parsedScan.issues ?? []).filter(
-          (i) =>
-            body.allowedRules.includes(i.rule) &&
-            !combinedExclusions.some((pat) => i.filePath.includes(pat.replace(/\*+/g, ''))),
-        );
-      }
-    }
-
-    const now = new Date();
-    const shiftId = crypto.randomUUID();
-    const endsAt = new Date(now.getTime() + body.windowMinutes * 60 * 1000).toISOString();
-
-    const mainJobId = await syncShiftStartToMainEngine({
-      repoFullName: repo.fullName,
-      branch: repo.selectedBranch,
-      windowMinutes: body.windowMinutes,
-      budgetLimitUsd: body.budgetLimitUsd,
-      allowedRules: body.allowedRules,
-      excludedFiles: combinedExclusions,
-      isDryRun: body.isDryRun,
-    });
-
-    await db.insert(nightShifts).values({
-      id: shiftId,
-      userId: request.auth!.userId,
-      repositoryId: repo.id,
-      status: 'running',
-      isDryRun: body.isDryRun,
-      configJson: JSON.stringify(body),
-      startedAt: now.toISOString(),
-      endsAt,
-      mainJobId,
-      createdAt: now.toISOString(),
-    });
-
-    for (const issue of issues) {
-      await db.insert(shiftTasks).values({
-        id: crypto.randomUUID(),
-        shiftId,
+      const connection = await connectionFor(db, repo);
+      const preview = await previewShift(connection, choices);
+      const shift = {
         userId: request.auth!.userId,
         repositoryId: repo.id,
-        sonarIssueKey: issue.key,
-        sonarRule: issue.rule,
-        sonarMessage: issue.message,
-        filePath: issue.filePath,
-        lineNumber: issue.line,
-        status: 'queued',
-        createdAt: now.toISOString(),
-        updatedAt: now.toISOString(),
+        configJson: JSON.stringify(body),
+      };
+      if (body.isDryRun) {
+        const shiftId = await saveDryRun(db, shift, preview);
+        return reply.status(201).send({ shiftId, preview: countsOf(preview) });
+      }
+
+      const warnings = await shiftWarnings(preview);
+      if (warnings.length > 0 && !body.force) {
+        return reply.status(409).send({
+          error: warnings.join(' '),
+          code: 'confirm_start',
+          warnings,
+          preview: countsOf(preview),
+        });
+      }
+
+      const mainJobId = await startEngineShift({
+        connection,
+        choices,
+        windowMinutes: body.windowMinutes,
+        budgetLimitUsd: body.budgetLimitUsd,
+        maxPullRequests: body.maxPullRequests,
       });
+      const now = new Date();
+      const shiftId = crypto.randomUUID();
+      await db.insert(nightShifts).values({
+        ...shift,
+        id: shiftId,
+        status: 'running',
+        startedAt: now.toISOString(),
+        endsAt: new Date(now.getTime() + body.windowMinutes * 60 * 1000).toISOString(),
+        mainJobId,
+        createdAt: now.toISOString(),
+      });
+      // The next shift on this repository starts from the same choices.
+      await db
+        .update(repositories)
+        .set({
+          allowedRulesJson: JSON.stringify(body.allowedRules),
+          excludedPathsJson: JSON.stringify(body.excludedFiles),
+          sonarProjectKey: connection.sonarProjectKey,
+          sonarOrg: connection.sonarOrganization,
+          updatedAt: now.toISOString(),
+        })
+        .where(eq(repositories.id, repo.id));
+      return reply.status(201).send({ shiftId, preview: countsOf(preview) });
+    } catch (err) {
+      if (err instanceof ShiftBlocked) return reply.status(err.status).send({ error: err.message });
+      throw err;
     }
-
-    await db.insert(shiftEvents).values({
-      id: crypto.randomUUID(),
-      shiftId,
-      userId: request.auth!.userId,
-      eventType: 'info',
-      title: body.isDryRun ? 'Dry run started' : 'Night shift started',
-      detail: `${issues.length} safe issue(s) queued on ${repo.fullName} (${repo.selectedBranch}). It is safe to close this tab.`,
-      createdAt: now.toISOString(),
-    });
-
-    // Launch persistent background worker loop detached from HTTP request lifecycle
-    void omega.startShiftLoop(shiftId);
-
-    return reply.status(201).send({
-      shiftId,
-      queuedTasks: issues.length,
-      safeToCloseTab: true,
-    });
   });
 
   app.get('/api/shifts/:id', { preHandler: [requireAuth] }, async (request, reply) => {
@@ -269,11 +271,20 @@ export function registerShiftRoutes(
       .from(nightShifts)
       .where(and(eq(nightShifts.id, id), eq(nightShifts.userId, request.auth!.userId)))
       .limit(1);
-    const ok = await omega.requestSafeStop(id, request.auth!.userId);
-    if (!ok) {
+    const shift = shiftRows[0];
+    if (!shift?.mainJobId || !['running', 'pausing'].includes(shift.status)) {
       return reply.status(404).send({ error: 'Active shift not found.' });
     }
-    await syncShiftStopToMainEngine(shiftRows[0]?.mainJobId);
+    try {
+      await stopEngineShift(shift.mainJobId);
+    } catch (err) {
+      if (err instanceof ShiftBlocked) return reply.status(err.status).send({ error: err.message });
+      throw err;
+    }
+    const stopRequestedAt = new Date().toISOString();
+    await db.update(nightShifts).set({ status: 'pausing', stopRequestedAt }).where(eq(nightShifts.id, id));
+    shiftEventBus.emit(id, 'shift_update', { status: 'pausing', stopRequestedAt });
+    void mirror.sync().catch(() => undefined);
     return reply.send({ ok: true, status: 'pausing' });
   });
 

@@ -1,18 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { spawn } from 'node:child_process';
 import { Pool } from 'pg';
 import { config } from '../config.js';
 
 export interface MainEngineStatus {
   engineDir: string | null;
-  engineSource: 'env' | 'D:\\projects\\VIGILANTE-main' | 'embedded_engine' | 'missing';
+  engineSource: 'env' | 'embedded_engine' | 'missing';
   scriptsPresent: boolean;
   databaseConfigured: boolean;
   postgresConnected: boolean;
   migrationsApplied: string[];
-  mode: 'main_postgres_live' | 'sqlite_omega_fallback';
+  mode: 'main_postgres_live' | 'offline';
   activeMainJob: {
     id: string;
     repo: string;
@@ -27,6 +26,7 @@ export interface MainEngineStatus {
     id: string;
     host: string | null;
     lastSeen: string;
+    online: boolean;
     tirionOk: boolean;
     vortexOk: boolean;
   }>;
@@ -49,6 +49,9 @@ export interface MainEngineStatus {
   note: string;
 }
 
+/** A worker writes a sign of life every few seconds; the engine counts it as gone after this long. */
+const WORKER_ONLINE_SECONDS = 60;
+
 const REQUIRED_SCRIPTS = [
   'src/control/prescan.js',
   'src/control/jobCli.js',
@@ -64,18 +67,13 @@ function isValidEngineDir(dir: string): boolean {
   return fs.existsSync(path.join(dir, 'package.json')) && fs.existsSync(path.join(dir, 'src/control/jobCli.js'));
 }
 
-/** Resolves the origin/main ("Vigilante") engine directory from env, D:\projects\VIGILANTE-main, or ./engine. */
+/** Finds the engine's folder: MAIN_ENGINE_DIR, or ./engine of this repository. */
 export function resolveMainEngineDir(): {
   dir: string | null;
   source: MainEngineStatus['engineSource'];
 } {
   if (config.mainEngineDir && isValidEngineDir(config.mainEngineDir)) {
     return { dir: path.resolve(config.mainEngineDir), source: 'env' };
-  }
-
-  const externalMain = 'D:\\projects\\VIGILANTE-main';
-  if (isValidEngineDir(externalMain)) {
-    return { dir: externalMain, source: 'D:\\projects\\VIGILANTE-main' };
   }
 
   const here = path.dirname(fileURLToPath(import.meta.url));
@@ -105,15 +103,37 @@ function listRunLogs(engineDir: string | null): string[] {
     .slice(0, 8);
 }
 
-/** Opens a short-lived PostgreSQL connection pool with conservative timeouts so offline Docker never blocks UI requests. */
-export function createMainPool(connectionString = config.mainDatabaseUrl): Pool | null {
-  if (!connectionString) return null;
-  return new Pool({
-    connectionString,
+let openPool: { url: string; pool: Pool } | null = null;
+
+/** The connection to the engine's database, with a short timeout so an unreachable server never blocks the app. */
+export function enginePool(): Pool | null {
+  const url = config.mainDatabaseUrl;
+  if (openPool?.url === url) return openPool.pool;
+  void closeEnginePool();
+  if (!url) return null;
+  const pool = new Pool({
+    connectionString: url,
     connectionTimeoutMillis: 5000,
-    idleTimeoutMillis: 2000,
-    max: 3,
+    idleTimeoutMillis: 10_000,
+    max: 4,
   });
+  // An idle connection dies when the server restarts. The next query opens a new one.
+  pool.on('error', () => undefined);
+  openPool = { url, pool };
+  return pool;
+}
+
+export async function closeEnginePool(): Promise<void> {
+  const closing = openPool?.pool;
+  openPool = null;
+  await closing?.end();
+}
+
+/** Loads a module of the engine, so the app and the server share one implementation. */
+export async function loadEngineModule<T>(file: string): Promise<T> {
+  const { dir } = resolveMainEngineDir();
+  if (!dir) throw new Error('The engine folder is missing. Set MAIN_ENGINE_DIR.');
+  return (await import(pathToFileURL(path.join(dir, file)).href)) as T;
 }
 
 /** Checks connectivity and state of the origin/main PostgreSQL + Omega + Tirion engine. */
@@ -131,7 +151,7 @@ export async function getMainEngineStatus(): Promise<MainEngineStatus> {
     databaseConfigured: Boolean(config.mainDatabaseUrl),
     postgresConnected: false,
     migrationsApplied: [],
-    mode: 'sqlite_omega_fallback',
+    mode: 'offline',
     activeMainJob: null,
     workers: [],
     recentTasks: [],
@@ -142,11 +162,11 @@ export async function getMainEngineStatus(): Promise<MainEngineStatus> {
 
   if (!config.mainDatabaseUrl) {
     baseStatus.note =
-      'Set MAIN_DATABASE_URL (or start Docker Postgres via engine/docker-compose.yml) to switch from local SQLite Omega mode to live main PostgreSQL workers.';
+      'Set MAIN_DATABASE_URL to the database of your Vigilante server. Shifts run there.';
     return baseStatus;
   }
 
-  const pool = createMainPool();
+  const pool = enginePool();
   if (!pool) return baseStatus;
 
   try {
@@ -154,7 +174,7 @@ export async function getMainEngineStatus(): Promise<MainEngineStatus> {
     baseStatus.postgresConnected = true;
 
     const migTable = await pool.query<{ exists: boolean }>(
-      `SELECT to_regclass('public.schema_migrations') IS NOT NULL AS exists`,
+      `SELECT to_regclass('schema_migrations') IS NOT NULL AS exists`,
     );
     if (migTable.rows[0]?.exists) {
       const migs = await pool.query<{ version: string }>(
@@ -164,7 +184,7 @@ export async function getMainEngineStatus(): Promise<MainEngineStatus> {
     }
 
     const jobsTable = await pool.query<{ exists: boolean }>(
-      `SELECT to_regclass('public.jobs') IS NOT NULL AS exists`,
+      `SELECT to_regclass('jobs') IS NOT NULL AS exists`,
     );
     if (!jobsTable.rows[0]?.exists) {
       baseStatus.note =
@@ -209,13 +229,18 @@ export async function getMainEngineStatus(): Promise<MainEngineStatus> {
       id: string;
       host: string | null;
       last_seen: string;
+      online: boolean;
       tirion_ok: boolean;
       vortex_ok: boolean;
-    }>(`SELECT id, host, last_seen::text, tirion_ok, vortex_ok FROM workers ORDER BY last_seen DESC LIMIT 10`);
+    }>(
+      `SELECT id, host, last_seen::text, last_seen > now() - interval '${WORKER_ONLINE_SECONDS} seconds' AS online, tirion_ok, vortex_ok
+       FROM workers ORDER BY last_seen DESC LIMIT 10`,
+    );
     baseStatus.workers = workersRes.rows.map((w) => ({
       id: w.id,
       host: w.host,
       lastSeen: w.last_seen,
+      online: w.online,
       tirionOk: Boolean(w.tirion_ok),
       vortexOk: Boolean(w.vortex_ok),
     }));
@@ -255,10 +280,8 @@ export async function getMainEngineStatus(): Promise<MainEngineStatus> {
     return baseStatus;
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unable to reach PostgreSQL';
-    baseStatus.note = `PostgreSQL offline (${message}). Running seamlessly on local SQLite Omega engine until Postgres starts.`;
+    baseStatus.note = `Your Vigilante server cannot be reached (${message}). No shift can start until it is back.`;
     return baseStatus;
-  } finally {
-    await pool.end().catch(() => undefined);
   }
 }
 
@@ -268,114 +291,16 @@ export async function runMainMigrations(): Promise<{ applied: string[]; count: n
   if (!dir) {
     throw new Error('Main engine directory not found.');
   }
-  const pool = createMainPool();
+  const pool = enginePool();
   if (!pool) {
     throw new Error('MAIN_DATABASE_URL is not set.');
   }
 
-  try {
-    const migrateModUrl = pathToFileURL(path.join(dir, 'src/shared/migrate.js')).href;
-    const mod = (await import(migrateModUrl)) as {
-      migrate: (p: Pool, opts?: { dir?: string }) => Promise<string[]>;
-    };
-    const migrationsDir = path.join(dir, 'db/migrations');
-    const applied = await mod.migrate(pool, { dir: migrationsDir });
-    return { applied, count: applied.length };
-  } finally {
-    await pool.end().catch(() => undefined);
-  }
-}
-
-/** Submits and starts a corresponding job row in origin/main PostgreSQL when connected. */
-export async function syncShiftStartToMainEngine(input: {
-  repoFullName: string;
-  branch: string;
-  windowMinutes: number;
-  budgetLimitUsd: number;
-  allowedRules: string[];
-  excludedFiles: string[];
-  isDryRun: boolean;
-}): Promise<string | null> {
-  if (!config.mainDatabaseUrl) return null;
-  const pool = createMainPool();
-  if (!pool) return null;
-
-  try {
-    await pool.query('SELECT 1');
-    const tableCheck = await pool.query<{ exists: boolean }>(
-      `SELECT to_regclass('public.jobs') IS NOT NULL AS exists`,
-    );
-    if (!tableCheck.rows[0]?.exists) return null;
-
-    const now = new Date();
-    const endsAt = new Date(now.getTime() + input.windowMinutes * 60 * 1000);
-    const inserted = await pool.query<{ id: string }>(
-      `INSERT INTO jobs (repo, window_start, window_end, budget_usd, answers, status)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6)
-       RETURNING id::text`,
-      [
-        input.repoFullName,
-        now.toISOString(),
-        endsAt.toISOString(),
-        input.budgetLimitUsd,
-        JSON.stringify({
-          branch: input.branch,
-          allowedRules: input.allowedRules,
-          excludedFiles: input.excludedFiles,
-          dryRun: input.isDryRun,
-          source: 'vigilante-ui',
-        }),
-        input.isDryRun ? 'submitted' : 'running',
-      ],
-    );
-
-    const jobId = inserted.rows[0]?.id ?? null;
-    if (jobId && process.env.MAIN_SPAWN_WORKERS === 'true') {
-      const { dir } = resolveMainEngineDir();
-      if (dir) {
-        const child = spawn(
-          process.execPath,
-          ['--env-file-if-exists=.env', 'src/control/scheduler.js'],
-          {
-            cwd: dir,
-            detached: true,
-            stdio: 'ignore',
-            env: {
-              ...process.env,
-              DATABASE_URL: config.mainDatabaseUrl,
-              GITHUB_REPO: input.repoFullName,
-              BUDGET_USD: String(input.budgetLimitUsd),
-            },
-          },
-        );
-        child.unref();
-      }
-    }
-
-    return jobId;
-  } catch {
-    return null;
-  } finally {
-    await pool.end().catch(() => undefined);
-  }
-}
-
-/** Marks a linked origin/main PostgreSQL job as stopped safely at the next checkpoint. */
-export async function syncShiftStopToMainEngine(mainJobId: string | null | undefined): Promise<void> {
-  if (!mainJobId || !config.mainDatabaseUrl) return;
-  const pool = createMainPool();
-  if (!pool) return;
-
-  try {
-    await pool.query(
-      `UPDATE jobs SET status = 'stopped', stop_reason = 'user_safe_stop' WHERE id = $1 AND status IN ('pending', 'submitted', 'running')`,
-      [Number(mainJobId)],
-    );
-  } catch {
-    // Graceful no-op when PostgreSQL is unavailable
-  } finally {
-    await pool.end().catch(() => undefined);
-  }
+  const { migrate } = await loadEngineModule<{
+    migrate: (p: Pool, opts?: { dir?: string }) => Promise<string[]>;
+  }>('src/shared/migrate.js');
+  const applied = await migrate(pool, { dir: path.join(dir, 'db/migrations') });
+  return { applied, count: applied.length };
 }
 
 export interface MainEngineProofResult {
@@ -402,48 +327,39 @@ export interface MainEngineProofResult {
 
 /** Generates a submission-ready continuous runtime proof from the connected main PostgreSQL database. */
 export async function getMainEngineProof(jobId?: string): Promise<MainEngineProofResult> {
-  const { dir } = resolveMainEngineDir();
-  if (!dir) {
-    throw new Error('Main engine directory not found.');
-  }
-  const pool = createMainPool();
+  const pool = enginePool();
   if (!pool) {
     throw new Error('MAIN_DATABASE_URL is not configured.');
   }
 
-  try {
-    const jobRes = jobId
-      ? await pool.query(`SELECT * FROM jobs WHERE id = $1 LIMIT 1`, [Number(jobId)])
-      : await pool.query(`SELECT * FROM jobs ORDER BY id DESC LIMIT 1`);
-    const job = jobRes.rows[0];
-    if (!job) {
-      throw new Error(jobId ? `Job #${jobId} not found in PostgreSQL.` : 'No jobs found in PostgreSQL yet.');
-    }
-
-    const [tasksRes, eventsRes, workersRes] = await Promise.all([
-      pool.query(
-        `SELECT id, file, status, step, attempts, pr_url, cost_usd, updated_at FROM tasks WHERE job_id = $1 ORDER BY id ASC`,
-        [job.id],
-      ),
-      pool.query(`SELECT id, kind, worker, at FROM events WHERE job_id = $1 ORDER BY id ASC`, [job.id]),
-      pool.query(`SELECT id, host, last_seen, tirion_ok, vortex_ok FROM workers`),
-    ]);
-
-    const proofModUrl = pathToFileURL(path.join(dir, 'scripts/export-run-proof.js')).href;
-    const mod = (await import(proofModUrl)) as {
-      buildProofReport: (input: Record<string, unknown>) => MainEngineProofResult['summary'];
-      formatProofMarkdown: (summary: MainEngineProofResult['summary']) => string;
-    };
-
-    const summary = mod.buildProofReport({
-      job,
-      tasks: tasksRes.rows,
-      events: eventsRes.rows,
-      workers: workersRes.rows,
-    });
-    const markdown = mod.formatProofMarkdown(summary);
-    return { summary, markdown };
-  } finally {
-    await pool.end().catch(() => undefined);
+  const jobRes = jobId
+    ? await pool.query(`SELECT * FROM jobs WHERE id = $1 LIMIT 1`, [Number(jobId)])
+    : await pool.query(`SELECT * FROM jobs ORDER BY id DESC LIMIT 1`);
+  const job = jobRes.rows[0];
+  if (!job) {
+    throw new Error(jobId ? `Job #${jobId} not found in PostgreSQL.` : 'No jobs found in PostgreSQL yet.');
   }
+
+  const [tasksRes, eventsRes, workersRes] = await Promise.all([
+    pool.query(
+      `SELECT id, file, status, step, attempts, pr_url, cost_usd, updated_at FROM tasks WHERE job_id = $1 ORDER BY id ASC`,
+      [job.id],
+    ),
+    pool.query(`SELECT id, kind, worker, at FROM events WHERE job_id = $1 ORDER BY id ASC`, [job.id]),
+    pool.query(`SELECT id, host, last_seen, tirion_ok, vortex_ok FROM workers`),
+  ]);
+
+  const mod = await loadEngineModule<{
+    buildProofReport: (input: Record<string, unknown>) => MainEngineProofResult['summary'];
+    formatProofMarkdown: (summary: MainEngineProofResult['summary']) => string;
+  }>('scripts/export-run-proof.js');
+
+  const summary = mod.buildProofReport({
+    job,
+    tasks: tasksRes.rows,
+    events: eventsRes.rows,
+    workers: workersRes.rows,
+  });
+  const markdown = mod.formatProofMarkdown(summary);
+  return { summary, markdown };
 }

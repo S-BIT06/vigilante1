@@ -329,10 +329,12 @@ export function registerDeveloperModeRoutes(app: FastifyInstance, db: VigilanteD
       mCur.tasks += 1;
       byModel.set(mKey, mCur);
 
-      const rCur = byRule.get(t.sonarRule) ?? { total: 0, passed: 0 };
-      rCur.total += 1;
-      if (t.status === 'done') rCur.passed += 1;
-      byRule.set(t.sonarRule, rCur);
+      for (const rule of t.sonarRule.split(', ')) {
+        const rCur = byRule.get(rule) ?? { total: 0, passed: 0 };
+        rCur.total += 1;
+        if (t.status === 'done') rCur.passed += 1;
+        byRule.set(rule, rCur);
+      }
     }
 
     return reply.send({

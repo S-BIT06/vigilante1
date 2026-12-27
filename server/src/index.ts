@@ -4,13 +4,11 @@ import { buildApp } from './app.js';
 
 async function main() {
   const { db } = createDatabase(config.databasePath);
-  const { app, omega } = await buildApp(db);
+  const { app, mirror } = await buildApp(db);
 
-  // Resume any shifts interrupted by prior shutdown/crash without repeating completed tasks
-  const resumed = await omega.resumeInterruptedShifts();
-  if (resumed.length > 0) {
-    console.info(`[Omega] Resumed ${resumed.length} interrupted night shift(s).`);
-  }
+  // Shifts run on the server; this only follows them, and catches up with what happened meanwhile
+  await mirror.closeLocalShifts();
+  mirror.start();
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
   console.info(`Vigilante server listening on http://localhost:${config.port}`);
