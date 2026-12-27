@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { loadRules } from "../src/control/rules.js";
+import { loadRules, rulesForJob } from "../src/control/rules.js";
 
 describe("control/rules loadRules", () => {
   /** @type {string} */
@@ -49,11 +49,33 @@ describe("control/rules loadRules", () => {
       { allow: [], deny: [], needsHuman: null },
       { allow: [], deny: [], needsHuman: { "javascript:S2": ["word"] } },
       { allow: [], deny: [], needsHuman: { S2: "word" } },
-      { allow: [""], deny: [], needsHuman: {} }
+      { allow: [""], deny: [], needsHuman: {} },
+      { allow: [], deny: [], needsHuman: {}, allowUntested: "yes" }
     ];
     for (const [index, content] of cases.entries()) {
       const file = await write(`bad-${index}.json`, content);
       await assert.rejects(loadRules(file), /Invalid rules file/, `case ${index}`);
     }
+  });
+});
+
+describe("control/rules rulesForJob", () => {
+  it("ships ten default rules, and fixes files without tests", async () => {
+    const rules = await loadRules();
+    assert.equal(rules.allow.length, 10);
+    assert.equal(rules.allowUntested, true);
+    assert.deepEqual(rules.allow.filter((rule) => rules.deny.includes(rule)), []);
+  });
+
+  it("uses the list picked in the app, without its prefixes and other languages", async () => {
+    const rules = await loadRules();
+    const job = rulesForJob(rules, { allowedRules: ["S3504", "typescript:S1128", "javascript:S3504", "python:S1481"] });
+    assert.deepEqual(job.allow, ["S3504", "S1128"]);
+    assert.deepEqual([job.deny, job.needsHuman, job.allowUntested], [rules.deny, rules.needsHuman, true], "the safety lists stay");
+  });
+
+  it("keeps the defaults when the job names no rules", async () => {
+    const rules = await loadRules();
+    for (const answers of [null, {}, { allowedRules: [] }, { allowedRules: "S1" }]) assert.equal(rulesForJob(rules, answers), rules);
   });
 });

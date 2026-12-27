@@ -30,6 +30,7 @@
  * @typedef {Object} SearchIssuesArgs
  * @property {string} projectKey
  * @property {string} [branch]
+ * @property {number|string} [pullRequest] Read the issues of a pull request analysis instead: only the ones it adds.
  * @property {string[]} [rules] Bare rule keys such as "S3504".
  * @property {string[]} [components] File component keys.
  * @property {string[]} [impactSoftwareQualities] For example ["MAINTAINABILITY"].
@@ -38,6 +39,8 @@
  */
 
 export const RULE_REPOSITORY = "javascript";
+/** The analyser behind both languages is the same, and so are its rule numbers: S1128 exists in each. */
+export const RULE_REPOSITORIES = Object.freeze(["javascript", "typescript"]);
 export const PAGE_SIZE = 500;
 export const MAX_ATTEMPTS = 5;
 export const BASE_DELAY_MS = 1000;
@@ -61,6 +64,22 @@ export function trimTrailingSlashes(url) {
  */
 export function toSonarRuleKey(rule) {
   return rule.includes(":") ? rule : `${RULE_REPOSITORY}:${rule}`;
+}
+
+/**
+ * @param {string} rule A bare key or a full key.
+ * @returns {string[]} The full keys to search for: a bare key means the rule in JavaScript and in TypeScript.
+ */
+export function toSearchRuleKeys(rule) {
+  return rule.includes(":") ? [rule] : RULE_REPOSITORIES.map((repository) => `${repository}:${rule}`);
+}
+
+/**
+ * @param {string} rule A bare key counts as supported.
+ * @returns {boolean} Whether the rule is about JavaScript or TypeScript, the languages Vigilante fixes.
+ */
+export function isSupportedLanguage(rule) {
+  return !rule.includes(":") || RULE_REPOSITORIES.includes(rule.slice(0, rule.indexOf(":")));
 }
 
 /**
@@ -178,6 +197,7 @@ export function createSonarClient({
   async function searchIssues({
     projectKey,
     branch,
+    pullRequest,
     rules,
     components,
     impactSoftwareQualities,
@@ -191,7 +211,8 @@ export function createSonarClient({
         projects: projectKey,
         organization,
         branch,
-        rules: rules?.map(toSonarRuleKey),
+        pullRequest,
+        rules: rules?.flatMap(toSearchRuleKeys),
         components,
         impactSoftwareQualities,
         impactSeverities,
@@ -234,11 +255,11 @@ export function createSonarClient({
   }
 
   /**
-   * @param {{ projectKey: string, branch?: string }} args
+   * @param {{ projectKey: string, branch?: string, pullRequest?: number|string }} args
    * @returns {Promise<{ status: string, conditions?: any[] }>}
    */
-  async function qualityGateStatus({ projectKey, branch }) {
-    const body = await get("/api/qualitygates/project_status", { projectKey, branch });
+  async function qualityGateStatus({ projectKey, branch, pullRequest }) {
+    const body = await get("/api/qualitygates/project_status", { projectKey, branch, pullRequest });
     return body.projectStatus;
   }
 
@@ -252,6 +273,32 @@ export function createSonarClient({
   async function ceActivity({ component, status, minSubmittedAt }) {
     const body = await get("/api/ce/activity", { component, status, minSubmittedAt });
     return body.tasks ?? [];
+  }
+
+  /**
+   * One background task, by the id the scanner prints when it has uploaded its report.
+   * @param {string} id
+   * @returns {Promise<{ id: string, status: string, analysisId?: string, errorMessage?: string }>} status is PENDING, IN_PROGRESS, SUCCESS, FAILED or CANCELED.
+   */
+  async function ceTask(id) {
+    return (await get("/api/ce/task", { id })).task;
+  }
+
+  /**
+   * @param {string} projectKey
+   * @returns {Promise<Array<{ key: string, branch?: string, analysisDate?: string, commit?: { sha?: string } }>>} The analysed pull requests of a project.
+   */
+  async function pullRequests(projectKey) {
+    return (await get("/api/project_pull_requests/list", { project: projectKey })).pullRequests ?? [];
+  }
+
+  /**
+   * @param {string} projectKey
+   * @returns {Promise<string|null>} The name of the project's main branch in SonarQube.
+   */
+  async function mainBranch(projectKey) {
+    const body = await get("/api/project_branches/list", { project: projectKey });
+    return (body.branches ?? []).find((/** @type {any} */ branch) => branch.isMain)?.name ?? null;
   }
 
   /**
@@ -281,5 +328,16 @@ export function createSonarClient({
     }
   }
 
-  return { searchIssues, getRule, projectAnalyses, qualityGateStatus, ceActivity, validateToken, projectExists };
+  return {
+    searchIssues,
+    getRule,
+    projectAnalyses,
+    qualityGateStatus,
+    ceActivity,
+    ceTask,
+    pullRequests,
+    mainBranch,
+    validateToken,
+    projectExists
+  };
 }

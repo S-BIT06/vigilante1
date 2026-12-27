@@ -31,13 +31,14 @@ describe("worker/prompt renderFixPromptText", () => {
     assert.match(text, /- Change only lib\/map\.js\. Do not edit other files\./);
     assert.match(text, /- Run only the tests related to this file: npx mocha test\/map\.js\n/);
     assert.match(text, /reply exactly:\n {2}SKIP: <reason>\n$/);
-    assert.doesNotMatch(text, /\{file_path\}|\{issues\}|\{test_command\}/);
+    assert.doesNotMatch(text, /\{file_path\}|\{issues\}|\{test_rule\}/);
     assert.doesNotMatch(text, /Your previous fix failed/);
   });
 
-  it("never runs npm test", async () => {
-    const text = await renderFixPromptText({ file: "lib/map.js", issues: ISSUES, testCommand: "npx mocha test/map.js" });
-    assert.doesNotMatch(text, /npm test/);
+  it("tells Tirion to run nothing when there is no command it may run", async () => {
+    const text = await renderFixPromptText({ file: "lib/map.js", issues: ISSUES, testCommand: null });
+    assert.match(text, /- Do not run builds or tests\. They run after you finish\.\n/);
+    assert.doesNotMatch(text, /npm test|Run only/);
   });
 
   it("adds the first 15 lines of the previous error, masked", async () => {
@@ -72,9 +73,9 @@ describe("worker/prompt renderFixPromptText", () => {
 
   it("can use another template file", async () => {
     const templatePath = path.join(tmpRoot, "template.txt");
-    await writeFile(templatePath, "F={file_path} T={test_command}\n{issues}\n");
+    await writeFile(templatePath, "F={file_path} T={test_rule}\n{issues}\n");
     const text = await renderFixPromptText({ file: "a.js", issues: ISSUES.slice(0, 1), testCommand: "t", templatePath });
-    assert.equal(text, "F=a.js T=t\n- Rule S3504 - Variables should be declared with let or const, line 12: Unexpected var, use let or const instead.\n");
+    assert.equal(text, "F=a.js T=Run only the tests related to this file: t\n- Rule S3504 - Variables should be declared with let or const, line 12: Unexpected var, use let or const instead.\n");
   });
 });
 

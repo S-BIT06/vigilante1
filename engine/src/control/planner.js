@@ -1,8 +1,9 @@
 // @ts-check
 import { stat } from "node:fs/promises";
+import { matchesAny } from "../shared/glob.js";
 import { appendTaskIssues, insertTasks, listJobIssues, listTasks, recordEvent } from "../shared/db.js";
 import { toBareRuleKey } from "../shared/sonar.js";
-import { isSafe } from "./safety.js";
+import { isSafe, UNSAFE_REASONS } from "./safety.js";
 import { testPlanFor } from "./testMap.js";
 
 /**
@@ -26,9 +27,18 @@ import { testPlanFor } from "./testMap.js";
 
 /**
  * @typedef {Object} Exclusions
- * @property {ReadonlySet<string>} files Paths the developer excluded at pre-scan.
+ * @property {readonly string[]} files Paths or patterns ("dist/**") the developer excluded.
  * @property {ReadonlySet<string>} rules Bare rule keys the developer excluded at pre-scan.
  */
+
+/**
+ * @typedef {Object} EarlierWork What earlier nights left on GitHub.
+ * @property {ReadonlySet<string>} openPrFiles Files that still have an open Vigilante pull request.
+ * @property {ReadonlySet<string>} rejectedIssues Issue keys whose finished pull request was closed without merging.
+ */
+
+/** @type {EarlierWork} */
+const NO_EARLIER_WORK = { openPrFiles: new Set(), rejectedIssues: new Set() };
 
 /**
  * @typedef {Object} PlanCounts
@@ -60,26 +70,40 @@ export function componentPath(component, projectKey) {
 export function exclusionsFrom(answers) {
   const { excludedFiles, excludedRules } = /** @type {Record<string, unknown>} */ (answers ?? {});
   return {
-    files: new Set(Array.isArray(excludedFiles) ? excludedFiles : []),
+    files: Array.isArray(excludedFiles) ? excludedFiles : [],
     rules: new Set(Array.isArray(excludedRules) ? excludedRules : [])
   };
 }
 
 /**
+ * @param {SonarIssue} issue
+ * @param {string} file
+ * @param {import("./safety.js").SafetyContext & { earlier: EarlierWork }} context
+ * @returns {import("./safety.js").SafetyVerdict}
+ */
+function verdictOf(issue, file, { earlier, ...context }) {
+  const verdict = isSafe(issue, context);
+  if (!verdict.safe) return verdict;
+  if (earlier.openPrFiles.has(file)) return { safe: false, reason: UNSAFE_REASONS.openPr };
+  if (earlier.rejectedIssues.has(issue.key)) return { safe: false, reason: UNSAFE_REASONS.rejectedBefore };
+  return verdict;
+}
+
+/**
  * Splits issues into safe candidates and a count of unsafe ones per reason.
  * @param {SonarIssue[]} issues
- * @param {{ rules: import("./safety.js").Rules, projectKey: string, filesWithTests: ReadonlySet<string>, exclusions: Exclusions }} context
+ * @param {{ rules: import("./safety.js").Rules, projectKey: string, filesWithTests: ReadonlySet<string>, exclusions: Exclusions, earlier?: EarlierWork }} context
  * @returns {{ safe: Candidate[], unsafeByReason: Record<string, number> }}
  */
-export function classifyIssues(issues, { rules, projectKey, filesWithTests, exclusions }) {
+export function classifyIssues(issues, { rules, projectKey, filesWithTests, exclusions, earlier = NO_EARLIER_WORK }) {
   /** @type {Candidate[]} */
   const safe = [];
   /** @type {Record<string, number>} */
   const unsafeByReason = {};
   for (const issue of issues) {
     const file = componentPath(issue.component, projectKey);
-    const excluded = exclusions.files.has(file) || exclusions.rules.has(toBareRuleKey(issue.rule));
-    const verdict = isSafe(issue, { rules, testsExist: filesWithTests.has(file), excluded });
+    const excluded = matchesAny(file, exclusions.files) || exclusions.rules.has(toBareRuleKey(issue.rule));
+    const verdict = verdictOf(issue, file, { rules, testsExist: filesWithTests.has(file), excluded, earlier });
     if (verdict.safe) {
       safe.push({ file, issue });
     } else {
@@ -232,10 +256,11 @@ async function findFilesWithTests(files, repoDir) {
  * @returns {Promise<Map<string, string>>} Bare rule key -> rule name.
  */
 async function loadRuleNames(sonar, rankedFiles) {
-  const keys = new Set(rankedFiles.flatMap(({ issues }) => issues.map((issue) => toBareRuleKey(issue.rule))));
+  const keys = new Set(rankedFiles.flatMap(({ issues }) => issues.map((issue) => issue.rule)));
   const names = new Map();
   for (const key of keys) {
-    names.set(key, (await sonar.getRule(key)).name);
+    const bare = toBareRuleKey(key);
+    if (!names.has(bare)) names.set(bare, (await sonar.getRule(key)).name);
   }
   return names;
 }
@@ -250,7 +275,8 @@ async function loadRuleNames(sonar, rankedFiles) {
  * @param {Pick<ReturnType<typeof import("../shared/sonar.js").createSonarClient>, "searchIssues" | "getRule">} args.sonar
  * @param {Pick<import("../shared/db.js").JobRow, "id"|"status"|"answers">} args.job
  * @param {import("./safety.js").Rules} args.rules
- * @param {string} args.repoDir Checkout of the target repo.
+ * @param {string} args.repoDir Checkout of the target repo. Read only when files without tests are refused.
+ * @param {EarlierWork} [args.earlier] Files and issues to leave alone because of earlier pull requests.
  * @param {string} args.projectKey SonarQube project key.
  * @param {string} [args.branch] Branch to read issues from; the main branch when omitted.
  * @param {number} [args.maxIssuesPerTask]
@@ -266,6 +292,7 @@ export async function plan({
   repoDir,
   projectKey,
   branch,
+  earlier,
   maxIssuesPerTask = DEFAULT_MAX_ISSUES_PER_TASK,
   workerId = "control",
   dryRun = false
@@ -273,7 +300,7 @@ export async function plan({
   if (job.status === "stopped" || job.status === "finished") {
     throw new Error(`Job ${job.id} is ${job.status}; nothing to plan`);
   }
-  await assertDirectory(repoDir);
+  if (!rules.allowUntested) await assertDirectory(repoDir);
 
   // Server-side impact filter keeps the result under SonarQube's 10,000 issue limit; isSafe checks again.
   const issues = await sonar.searchIssues({
@@ -283,15 +310,15 @@ export async function plan({
     impactSeverities: ["LOW", "MEDIUM"],
     resolved: false
   });
-  const filesWithTests = await findFilesWithTests(
-    issues.map((issue) => componentPath(issue.component, projectKey)),
-    repoDir
-  );
+  const filesWithTests = rules.allowUntested
+    ? new Set()
+    : await findFilesWithTests(issues.map((issue) => componentPath(issue.component, projectKey)), repoDir);
   const { safe, unsafeByReason } = classifyIssues(issues, {
     rules,
     projectKey,
     filesWithTests,
-    exclusions: exclusionsFrom(job.answers)
+    exclusions: exclusionsFrom(job.answers),
+    earlier
   });
 
   const hasJobRow = Boolean(job.id);

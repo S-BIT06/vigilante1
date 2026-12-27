@@ -8,12 +8,12 @@ import { pathToFileURL } from "node:url";
 
 /**
  * Test support, not a test: a small local HTTP server that answers the SonarQube Cloud endpoints the
- * Verifier uses, for runs that need a real worker process (the pull-the-plug dry run and the tests
- * with two worker processes). It is a happy-path SonarQube:
- *   - the analysis of a branch has the revision the branch has in the local origin repository
- *     (so it is always "the analysis of exactly the pushed commit"), but only once `readyFile` exists;
- *   - the quality gate is OK; no issue is open on any branch.
- * Every request is appended to `requestLog` when one is given.
+ * engine uses, for runs that need real processes (the pull-the-plug dry run, the tests with worker
+ * processes and the whole path). It is a happy-path SonarQube:
+ *   - an uploaded scan has been read, but only once `readyFile` exists;
+ *   - main has been analysed at its commit in the local origin repository; with `firstNight` only
+ *     after a scan of that commit was uploaded;
+ *   - the quality gate is OK; `issues` are open on main and none on a pull request.
  */
 
 const execFileAsync = promisify(execFile);
@@ -43,29 +43,43 @@ async function branchRevision(originDir, branch) {
 }
 
 /**
- * @param {{ originDir: string, readyFile?: string, onRequest?: (url: URL) => void }} options Read on every
+ * @param {{ originDir: string, readyFile?: string, firstNight?: boolean, issues?: any[], onRequest?: (url: URL) => void }} options Read on every
  *   request, so a test that builds a new origin can point the same server at it.
  * @returns {import("node:http").Server} Not listening yet.
  */
 export function createFakeSonarServer(options) {
+  /** @type {Set<string>} Commits whose scan was uploaded: the fake scanner names its report after the commit. */
+  const scanned = new Set();
   return http.createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     options.onRequest?.(url);
+    const isReady = !options.readyFile || existsSync(options.readyFile);
     switch (url.pathname) {
       case "/api/project_analyses/search": {
-        const ready = !options.readyFile || existsSync(options.readyFile);
-        const revision = ready ? await branchRevision(options.originDir, url.searchParams.get("branch") ?? "") : null;
-        sendJson(response, 200, { analyses: revision ? [{ key: `analysis-${revision.slice(0, 7)}`, date: new Date().toISOString(), revision }] : [] });
+        const revision = await branchRevision(options.originDir, "main");
+        const known = revision !== null && (!options.firstNight || scanned.has(revision));
+        sendJson(response, 200, { analyses: known ? [{ key: `analysis-${revision.slice(0, 7)}`, date: new Date().toISOString(), revision }] : [] });
+        return;
+      }
+      case "/api/project_branches/list":
+        sendJson(response, 200, { branches: [{ name: "main", isMain: true }] });
+        return;
+      case "/api/ce/task": {
+        const id = url.searchParams.get("id") ?? "";
+        if (isReady) scanned.add(id.replace("ce-", ""));
+        sendJson(response, 200, { task: { id, status: isReady ? "SUCCESS" : "PENDING" } });
         return;
       }
       case "/api/qualitygates/project_status":
         sendJson(response, 200, { projectStatus: { status: "OK", conditions: [] } });
         return;
-      case "/api/issues/search":
-        sendJson(response, 200, { total: 0, p: 1, ps: 500, paging: { pageIndex: 1, pageSize: 500, total: 0 }, issues: [] });
+      case "/api/issues/search": {
+        const issues = url.searchParams.has("pullRequest") ? [] : (options.issues ?? []);
+        sendJson(response, 200, { total: issues.length, p: 1, ps: 500, paging: { pageIndex: 1, pageSize: 500, total: issues.length }, issues });
         return;
-      case "/api/ce/activity":
-        sendJson(response, 200, { tasks: [] });
+      }
+      case "/api/rules/show":
+        sendJson(response, 200, { rule: { key: url.searchParams.get("key"), name: "Variables should be declared with let or const" } });
         return;
       default:
         sendJson(response, 404, { errors: [{ msg: `fake sonar: unexpected request ${url.pathname}` }] });

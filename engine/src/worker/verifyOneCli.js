@@ -2,10 +2,12 @@
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "../shared/config.js";
-import { createPool, fencedUpdate, heartbeat } from "../shared/db.js";
+import { loadJobConfig } from "../shared/connections.js";
+import { createPool, fencedUpdate, getJob, heartbeat, listTaskIssues } from "../shared/db.js";
 import { redact } from "../shared/redact.js";
 import { claimTaskById, EXIT_FAILED, EXIT_OK, EXIT_RETRYABLE, EXIT_USAGE } from "./executeOneCli.js";
-import { createOpenPrDeps, openOrReusePr } from "./openPr.js";
+import { completePr, createOpenPrDeps, ensureDraftPr } from "./openPr.js";
+import { createTargetRepo } from "./targetRepo.js";
 import { createVerifierDeps, verify } from "./verifier.js";
 import { ensureWorktreeAt } from "./worktree.js";
 
@@ -13,8 +15,8 @@ export { EXIT_FAILED, EXIT_OK, EXIT_RETRYABLE, EXIT_USAGE };
 
 export const USAGE = `Usage: npm run verify-one -- --task <id>
 
-Verifies the pushed fix of one task and, when it passes, opens one draft PR on the fork and
-marks it ready. It claims the task for this worker first, so run it after execute-one, once
+Verifies the pushed fix of one task on a draft pull request and, when it passes, writes the
+results into it. It claims the task for this worker first, so run it after execute-one, once
 the task's lease has run out. It needs the task's branch and commit to be set.
 
   --task <id>  Task to verify (required)
@@ -29,6 +31,7 @@ the task's lease has run out. It needs the task's branch and commit to be set.
  * @property {import("../shared/db.js").Queryable & { end?: () => Promise<void> }} [pool] Replaces the real database, for tests.
  * @property {typeof createVerifierDeps} [createVerifier] Replaces the real SonarQube and test wiring, for tests.
  * @property {typeof createOpenPrDeps} [createOpenPr] Replaces the real GitHub wiring, for tests.
+ * @property {import("./targetRepo.js").TargetRepo} [targetRepo] Replaces the real checkout, for tests.
  * @property {typeof ensureWorktreeAt} [findWorktree] Replaces the real git worktree lookup, for tests.
  */
 
@@ -53,20 +56,6 @@ function parseCliArgs(argv) {
 async function taskExists(pool, taskId) {
   const { rows } = await pool.query("SELECT 1 FROM tasks WHERE id = $1", [taskId]);
   return rows.length > 0;
-}
-
-/**
- * @param {import("../shared/db.js").Queryable} pool
- * @param {string} taskId
- * @returns {Promise<import("./verifier.js").VerifyIssue[] & import("./openPr.js").OpenPrIssue[]>}
- */
-async function loadIssues(pool, taskId) {
-  const { rows } = await pool.query(
-    `SELECT issue_key, rule, rule_name, message, file, line, deferred
-     FROM task_issues WHERE task_id = $1 AND NOT deferred ORDER BY line, issue_key`,
-    [taskId]
-  );
-  return rows;
 }
 
 /**
@@ -128,13 +117,13 @@ export async function main(argv, options = {}) {
  * @param {{ config: import("../shared/config.js").Config, pool: import("../shared/db.js").Queryable, taskId: string, options: CliOptions & { env: NodeJS.ProcessEnv, stdout: Pick<NodeJS.WritableStream, "write">, stderr: Pick<NodeJS.WritableStream, "write"> } }} args
  * @returns {Promise<number>}
  */
-async function runOnce({ config, pool, taskId, options }) {
+async function runOnce({ config: processConfig, pool, taskId, options }) {
   const { env, stdout, stderr } = options;
   if (!(await taskExists(pool, taskId))) {
     stderr.write(`verify-one: task ${taskId} not found\n`);
     return EXIT_FAILED;
   }
-  const task = await claimTaskById(pool, { taskId, workerId: config.workerId, leaseSeconds: config.leaseSeconds });
+  const task = await claimTaskById(pool, { taskId, workerId: processConfig.workerId, leaseSeconds: processConfig.leaseSeconds });
   if (!task || task.ticket === null) {
     stderr.write(`verify-one: task ${taskId} is not claimable (it is done, parked or held by a live worker)\n`);
     return EXIT_FAILED;
@@ -144,6 +133,8 @@ async function runOnce({ config, pool, taskId, options }) {
     return EXIT_FAILED;
   }
   const ticket = task.ticket;
+  const job = await getJob(pool, task.job_id);
+  const config = job ? await loadJobConfig(pool, processConfig, job) : processConfig;
   const log = /** @type {(message: string, fields?: Record<string, any>) => void} */ (
     (message, fields) => stderr.write(`${JSON.stringify({ msg: message, ...fields })}\n`)
   );
@@ -167,35 +158,33 @@ async function runOnce({ config, pool, taskId, options }) {
 async function verifyAndOpen({ config, pool, task, ticket, log, options }) {
   const branch = /** @type {string} */ (task.branch);
   const commit = /** @type {string} */ (task.commit);
-  const { env, createVerifier = createVerifierDeps, createOpenPr = createOpenPrDeps, findWorktree = ensureWorktreeAt } = options;
-  const issues = await loadIssues(pool, task.id);
+  const { env, createVerifier = createVerifierDeps, createOpenPr = createOpenPrDeps, findWorktree = ensureWorktreeAt, targetRepo = createTargetRepo({ config, env, log }) } = options;
+  const issues = await listTaskIssues(pool, task.id);
   const worktreeDir = await findWorktree({ repoDir: config.targetRepoDir, branch, commit, token: config.github.token });
   if (!(await fencedUpdate(pool, { taskId: task.id, ticket, fields: { step: "verifying" } }))) {
     return { output: { result: "fail", reason: "fenced" }, exitCode: EXIT_FAILED };
   }
 
-  const verifyTask = { id: task.id, ticket, file: task.file };
+  const own = { id: task.id, job_id: task.job_id, ticket, file: task.file };
+  const prArgs = { task: own, branch, commit, attempt: task.attempts + 1, deps: createOpenPr({ config, pool, task, ticket, log }) };
   const result = await verify({
-    task: verifyTask,
+    task: own,
     issues,
-    branch,
     commit,
     worktreeDir,
-    deps: createVerifier({ config, pool, task, ticket, env, log })
+    openDraft: async () => {
+      const { pr } = await ensureDraftPr({ ...prArgs, issues });
+      return { number: pr.number, branch, base: config.github.baseBranch };
+    },
+    deps: createVerifier({ config, pool, task, ticket, checksFor: targetRepo.checksFor, env, log })
   });
   if (result.result === "fail" && result.reason !== "fenced") {
     await fencedUpdate(pool, { taskId: task.id, ticket, fields: { reason: result.reason, error: result.error } });
   }
   if (result.result !== "pass") return { output: result, exitCode: exitCodeFor(result) };
 
-  const opened = await openOrReusePr({
-    task: { id: task.id, job_id: task.job_id, ticket, file: task.file },
-    issues,
-    branch,
-    commit,
-    attempt: task.attempts + 1,
-    deps: createOpenPr({ config, pool, task, ticket, log })
-  });
+  // Read again: the Verifier has marked which issues it saw disappear.
+  const opened = await completePr({ ...prArgs, issues: await listTaskIssues(pool, task.id), checks: await targetRepo.checksFor(task.file) });
   if (opened.result === "fenced") return { output: { result: "fail", reason: "fenced" }, exitCode: EXIT_FAILED };
   return { output: { result: "pass", pr: opened.pr, pr_result: opened.result, closed: opened.closed }, exitCode: EXIT_OK };
 }

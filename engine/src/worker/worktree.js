@@ -1,8 +1,8 @@
 // @ts-check
 import { appendFile, copyFile, mkdir, readdir, readFile, rm, stat, symlink } from "node:fs/promises";
 import path from "node:path";
+import { foldersWithModules } from "./checkout.js";
 import { assertSafeRef, authFor, runGit } from "./git.js";
-import { BASE_BRANCH } from "../shared/github.js";
 
 /**
  * One git worktree per Executor run (docs/ARCHITECTURE.md sections 4 and 6). The branch is the
@@ -10,11 +10,18 @@ import { BASE_BRANCH } from "../shared/github.js";
  */
 
 export const WORKTREES_DIR = ".worktrees";
-export const DEFAULT_BASE_REF = `origin/${BASE_BRANCH}`;
 const WORKTREE_NAME = /^task-\d+-t\d+$/;
 const ID = /^\d+$/;
 const SETTINGS_FILE = "tirion-settings.toml";
 const NODE_MODULES = "node_modules";
+
+/**
+ * @param {string} baseBranch
+ * @returns {string} Where a fix starts: the newest fetched commit of the base branch.
+ */
+export function baseRefOf(baseBranch) {
+  return `origin/${baseBranch}`;
+}
 
 /**
  * @param {string|number} taskId
@@ -54,10 +61,10 @@ async function exists(dir) {
  * Creates the worktree and branch for one task and ticket. It fetches first, so a commit that
  * another worker pushed (the base after a takeover) is available. An older worktree or branch
  * of the same name (a repair attempt, or a restart) is replaced, so the run starts clean.
- * @param {{ repoDir: string, taskId: string|number, ticket: string|number, baseRef?: string, token?: string }} args
+ * @param {{ repoDir: string, taskId: string|number, ticket: string|number, baseRef: string, token?: string }} args
  * @returns {Promise<{ dir: string, branch: string }>}
  */
-export async function prepareWorktree({ repoDir, taskId, ticket, baseRef = DEFAULT_BASE_REF, token }) {
+export async function prepareWorktree({ repoDir, taskId, ticket, baseRef, token }) {
   const name = worktreeName(taskId, ticket);
   assertSafeRef("baseRef", baseRef);
   const branch = branchName(taskId, ticket);
@@ -175,21 +182,25 @@ async function excludeFromGit(dir, patterns) {
 }
 
 /**
- * Gives the worktree the repo's installed packages, because a fresh worktree has no
- * node_modules and `npx mocha` would try to download mocha. A symlink, not a copy: it is cheap,
- * and removeWorktree removes the link without touching the folder it points to. Does nothing
- * when the repo has no node_modules.
+ * Gives the worktree the repo's installed packages, because a fresh worktree has none and `npx`
+ * would try to download them. Every folder with packages of its own is linked (a repository can hold
+ * several). Symlinks, not copies: they are cheap, and removeWorktree removes a link without touching
+ * the folder it points to.
  * @param {{ repoDir: string, dir: string }} args
- * @returns {Promise<boolean>} True when the link was made.
+ * @returns {Promise<boolean>} True when anything was linked.
  */
 export async function linkNodeModules({ repoDir, dir }) {
-  const target = path.join(path.resolve(repoDir), NODE_MODULES);
-  if (!(await exists(target))) return false;
-  await excludeFromGit(dir, [`/${NODE_MODULES}`]);
-  try {
-    await symlink(target, path.join(dir, NODE_MODULES), "dir");
-  } catch (error) {
-    if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST") throw error;
+  const folders = await foldersWithModules(path.resolve(repoDir));
+  if (folders.length === 0) return false;
+  await excludeFromGit(dir, folders.map((folder) => `/${path.posix.join(folder, NODE_MODULES)}`));
+  for (const folder of folders) {
+    // The folder can be missing in the worktree when its commit is older or newer than the checkout.
+    if (!(await exists(path.join(dir, folder)))) continue;
+    try {
+      await symlink(path.join(path.resolve(repoDir), folder, NODE_MODULES), path.join(dir, folder, NODE_MODULES), "dir");
+    } catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== "EEXIST") throw error;
+    }
   }
   return true;
 }

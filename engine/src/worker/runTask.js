@@ -1,4 +1,5 @@
 // @ts-check
+import { RetryLater } from "../shared/retryLater.js";
 import { NETWORK_ERROR } from "./executor.js";
 import { branchName } from "./worktree.js";
 
@@ -8,9 +9,10 @@ import { branchName } from "./worktree.js";
  * node does and the rules every node follows. A node starts from the step the tasks row is at, so a
  * claim after a crash or a takeover continues where the last worker stopped:
  *
- *   step null / "fixing"       Executor, from task.commit when set, else from origin/main
- *   step "pushed" / "verifying" push task.commit to our own branch if the branch is not ours, then Verifier
- *   step "pr_open"             open the PR, or find the one that exists, then done
+ *   step null / "fixing"       Executor, from task.commit when set, else from the connected branch
+ *   step "pushed" / "verifying" push task.commit to our own branch if the branch is not ours, then Verifier,
+ *                              which opens the draft PR because SonarQube checks only pull requests
+ *   step "pr_open"             write the results into the PR, then done
  *
  * Rules that hold everywhere:
  * - Every write is a fenced write. When one is refused the task is abandoned and nothing more is written.
@@ -32,14 +34,15 @@ import { branchName } from "./worktree.js";
 /**
  * @typedef {Object} RunTaskDeps Everything runTask uses, already bound to the claimed task and its ticket.
  * @property {number} maxAttempts
- * @property {(fields: Record<string, string|number|null>) => Promise<boolean>} fencedUpdate False when the ticket is stale.
+ * @property {(fields: import("../shared/db.js").TaskFields) => Promise<boolean>} fencedUpdate False when the ticket is stale.
  * @property {(kind: string, detail?: Record<string, any>) => Promise<void>} recordEvent
  * @property {() => Promise<TaskIssueRow[]>} loadIssues
  * @property {(args: { issues: TaskIssueRow[], attempt: number, previousError?: string, commit: string|null }) => Promise<ExecuteResult>} execute
  * @property {(args: { commit: string, branch: string }) => Promise<boolean>} pushToNewBranch Pushes an existing commit to a new branch. False when the commit does not exist anywhere we can reach.
  * @property {(args: { branch: string, commit: string }) => Promise<string>} findWorktree
- * @property {(args: { issues: TaskIssueRow[], branch: string, commit: string, worktreeDir: string }) => Promise<VerifyResult>} verify
+ * @property {(args: { issues: TaskIssueRow[], branch: string, commit: string, worktreeDir: string, attempt: number }) => Promise<VerifyResult>} verify
  * @property {(args: { issues: TaskIssueRow[], branch: string, commit: string, attempt: number }) => Promise<OpenPrResult>} openPr
+ * @property {(comment: string) => Promise<number[]>} closePrs Closes the draft PRs of the task.
  * @property {(ms: number) => Promise<void>} sleep
  * @property {() => boolean|Promise<boolean>} shouldStop The worker was asked to stop, or the job ended: finish the current step, then return.
  * @property {() => boolean} isFenced The heartbeat found that the ticket is stale.
@@ -131,7 +134,22 @@ export async function finish(ctx, { status, reason, error = null, attempts }) {
   const fields = { status, reason, error, ...(attempts === undefined ? {} : { attempts }) };
   if (!(await deps.fencedUpdate(fields))) return abandon(ctx, "finish");
   await deps.recordEvent(status, { reason, error });
+  if (ctx.state.branch) await closeDraft(ctx, reason);
   return { outcome: status, reason };
+}
+
+/**
+ * Takes a fix that did not pass out of the review queue. The task has ended either way, so a failure is only recorded.
+ * @param {Context} ctx
+ * @param {string} reason
+ */
+async function closeDraft({ deps }, reason) {
+  try {
+    const closed = await deps.closePrs(`Closing: this fix did not pass Vigilante's checks (${reason}).`);
+    if (closed.length > 0) await deps.recordEvent("pr_closed", { reason, closed });
+  } catch (error) {
+    await deps.recordEvent("pr_close_failed", { reason, error: messageOf(error) });
+  }
 }
 
 /**
@@ -186,7 +204,7 @@ async function afterExecute(ctx, result) {
     case "pushed":
       Object.assign(state, { step: "pushed", commit: result.commit, branch: result.branch, worktreeDir: result.dir, pauses: 0 });
       await ctx.deps.recordEvent("push", { branch: result.branch, commit: result.commit });
-          return null;
+      return null;
     case "skipped":
       return finish(ctx, { status: "skipped", reason: result.reason });
     case "retryable":
@@ -289,7 +307,8 @@ async function verifyStage(ctx) {
     issues: await issuesOf(ctx),
     branch,
     commit,
-    worktreeDir: /** @type {string} */ (state.worktreeDir)
+    worktreeDir: /** @type {string} */ (state.worktreeDir),
+    attempt: state.attempts + 1
   });
   if (result.result === "retryable") return pause(ctx, result.reason);
   if (result.result === "pass") return afterPass(ctx);
@@ -352,6 +371,7 @@ async function runStage(ctx) {
     return await STAGES[stageFor(ctx.state)](ctx);
   } catch (error) {
     const message = messageOf(error);
+    if (error instanceof RetryLater) return pause(ctx, error.reason, message);
     if (TRANSIENT_ERROR.test(message)) return pause(ctx, "network", message);
     ctx.deps.log?.("stage failed", { step: ctx.state.step, error: message });
     return finish(ctx, { status: "needs_human", reason: "worker_error", error: message });

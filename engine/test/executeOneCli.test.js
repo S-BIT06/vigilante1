@@ -7,6 +7,7 @@ import { loadDatabaseUrl } from "../src/shared/config.js";
 import { createPool } from "../src/shared/db.js";
 import { migrate } from "../src/shared/migrate.js";
 import { claimTaskById, EXIT_FAILED, EXIT_OK, EXIT_RETRYABLE, EXIT_USAGE, main } from "../src/worker/executeOneCli.js";
+import { BLOCKED, CHECKS } from "./support/fakeTargetRepo.js";
 
 const CLI_PATH = fileURLToPath(new URL("../src/worker/executeOneCli.js", import.meta.url));
 const GITHUB_TOKEN = "ghp_" + "d".repeat(36);
@@ -59,7 +60,8 @@ function depsFactory({ outcome, seen }) {
       maxDiffLines: 30,
       accessArgs: [],
       tirionEnv: {},
-      testCommandFor: async () => (outcome === "skipped" ? null : "npx mocha test/map.js"),
+      refreshRepo: async () => {},
+      checksFor: async () => (outcome === "skipped" ? BLOCKED : CHECKS),
       fencedUpdate: async () => true,
       prepareWorktree: async () => ({ dir: "/repo/.worktrees/task-1-t1", branch: "fix/task-1-t1" }),
       installSettings: async () => {},

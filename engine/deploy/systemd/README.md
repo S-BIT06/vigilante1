@@ -14,11 +14,11 @@ the log paths in the unit files before you copy them.
 | Unit | What it runs |
 |---|---|
 | `vigilante-control.service` | `npm run control`: Planner, window and budget checks, the morning report |
-| `vigilante-worker.service` | `npm run worker`: Executor and Verifier, one task at a time |
+| `vigilante-worker.service` | `npm run workers`: one worker (Executor and Verifier) for every running job, started and restarted by itself |
 | `vigilante-chaos.service` + `vigilante-chaos.timer` | One SIGKILL of the worker's whole cgroup at a random time in the night. **Off by default** |
 
 All three service units log to `runs/systemd-<unit>.log` (appended) and to the journal. The worker and
-control services restart 5 seconds after a crash or kill (`Restart=always`, `RestartSec=5`); the worker's clean exit (code 0, after its job stopped) is not restarted (`RestartPreventExitStatus=0`). `KillMode=control-group`
+control services restart 5 seconds after a crash or kill (`Restart=always`, `RestartSec=5`). `KillMode=control-group`
 means a stop or a crash also ends Tirion, git and the test runs the worker started, and
 `TimeoutStopSec=70` gives the worker its 60 second grace period to finish the step it is in.
 
@@ -48,10 +48,11 @@ means a stop or a crash also ends Tirion, git and the test runs the worker start
 
 4. **Configuration.** Copy `.env.example` to `.env`, fill it in, and restrict it:
    `chown vigilante:vigilante .env && chmod 600 .env`. Besides the shared settings, each machine needs its own
-   `WORKER_ID` (for example `worker-a` and `worker-b`) and the same `JOB_ID` (the job `npm run submit`
-   printed). `TIRION_MODELS` is optional: a comma-separated `<provider_profile>:<model>` list, tried in order
+   `WORKER_ID` (for example `worker-a` and `worker-b`). For repositories connected in the app, set
+   `ENCRYPTION_MASTER_KEY` to the same value as in the app's `.env`; the engine then clones each repository
+   itself and needs no `SONAR_*` or `GITHUB_*` settings. `TIRION_MODELS` is optional: a comma-separated `<provider_profile>:<model>` list, tried in order
    when a model runs out of quota. systemd reads `.env` as plain `KEY=value` lines, so do not put `export` in front of them.
-   Also check the target checkout (`TARGET_REPO_DIR`) exists and is a clone of the fork.
+   Only without the app: fill in `SONAR_*` and `GITHUB_*`, and make `TARGET_REPO_DIR` a clone with its packages installed.
 
 5. **Database.** On the control machine, with PostgreSQL 16 running and `DATABASE_URL` set:
    `sudo -u vigilante npm run migrate`. Then run `sudo -u vigilante npm run doctor` on every machine and fix what it reports.
@@ -68,7 +69,7 @@ means a stop or a crash also ends Tirion, git and the test runs the worker start
    `sudo systemctl enable --now vigilante-worker`. (Only one control process is needed; a second one is harmless,
    because Planner runs and reports are keyed in PostgreSQL.)
 
-8. **Start the night** from your laptop or the control machine: `npm run submit -- <repo>`, then `npm run start -- <job>`.
+8. **Start the night** in the app, or without it: `npm run submit -- <repo>`, then `npm run start -- <job>`. The worker starts within 10 seconds.
 
 ## Chaos kill (optional)
 
@@ -99,5 +100,5 @@ Every line in the logs is one JSON object with a timestamp, the worker id and th
 
 ## Stopping
 
-- **Stop one process:** `sudo systemctl stop vigilante-worker`. The worker finishes its current step (up to 60 seconds); if the step takes longer, systemd ends it cleanly. The next start picks up the remaining tasks.
+- **Stop one process:** `sudo systemctl stop vigilante-worker`. Each worker finishes its current step (up to 60 seconds); if the step takes longer, systemd ends it cleanly. The next start picks up the remaining tasks.
 - **Stop everything:** `sudo systemctl disable --now vigilante-chaos.timer vigilante-control vigilante-worker`.

@@ -79,8 +79,8 @@ const VAR_MESSAGE = "Replace this var with let or const.";
 
 /**
  * The issues a planner run sees: the 8 real ones from the fixtures, plus 15 derived ones shaped like
- * the target repo. Expected result with test files for lib/each.js only:
- * 23 found, 10 safe (lib/each.js 7, lib/internal/wrap.js 2, lib/map.js 1), 13 unsafe.
+ * the target repo. Expected result with lib/excluded.js excluded: 23 found, 11 safe
+ * (lib/each.js 7, lib/internal/wrap.js 2, lib/map.js 1, tools/build.js 1), 12 unsafe.
  * @returns {Promise<{ projectKey: string, issues: any[], ruleResponse: any }>}
  */
 export async function buildScenario() {

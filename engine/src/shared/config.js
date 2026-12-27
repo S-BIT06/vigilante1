@@ -16,9 +16,12 @@
  * @property {number} analysisPollMs How often the Verifier asks SonarQube whether the pushed commit was analysed.
  * @property {number} prIntervalMs Least time between two PRs of one worker.
  * @property {string|null} jobId The job a worker serves. Null for roles that serve none.
+ * @property {string} encryptionKey Reads the keys of connected repositories. Empty when only GITHUB_REPO is served.
+ * @property {string} checkoutsDir Parent folder of the clones the engine makes of connected repositories.
+ * @property {boolean} managedCheckout Whether the engine made targetRepoDir itself and may update and install it.
  * @property {string} harnessDir Folder of the Omega harness and of the worker's local saved state.
  * @property {Readonly<{ hostUrl: string, token: string, organization: string, targetProjectKey: string }>} sonar
- * @property {Readonly<{ token: string, targetRepo: string, botName: string, botEmail: string, owner: string }>} github Owner is the account that must own the fork; empty means the token's own account.
+ * @property {Readonly<{ token: string, targetRepo: string, botName: string, botEmail: string, owner: string, baseBranch: string, maxOpenPrs: number }>} github Owner, when set, is the only account whose repositories are used. BaseBranch is where fixes start and pull requests go.
  * @property {Readonly<{ budgetUsd: number }>} model
  * @property {string} runsDir
  * @property {string} targetRepoDir Checkout of the target repo, used by the Planner to look for tests.
@@ -31,10 +34,16 @@
  * @property {string} model Base model of that profile (--build-base-model).
  */
 
+/** Most pull requests that may wait for a review per repository, whatever the settings ask for. */
+export const MAX_OPEN_PRS = 10;
+
 const VALID_ROLES = ["control", "worker"];
 
 /** Most attempts per task the database allows. */
 const MAX_ATTEMPTS_LIMIT = 2;
+
+/** Settings of one fixed repository. Not needed when the repositories are connected in the app. */
+const FIXED_REPO_SETTINGS = ["SONAR_TOKEN", "SONAR_ORGANIZATION", "SONAR_PROJECT_KEY", "GITHUB_TOKEN", "GITHUB_REPO"];
 
 const REQUIRED = {
   control: [
@@ -67,6 +76,7 @@ const POSITIVE_INTS = [
   ["idleSleepMs", "IDLE_SLEEP_MS"],
   ["analysisPollMs", "ANALYSIS_POLL_MS"],
   ["prIntervalMs", "PR_INTERVAL_MS"],
+  ["maxOpenPrs", "MAX_OPEN_PRS"],
   ["jobId", "JOB_ID"]
 ];
 
@@ -168,14 +178,18 @@ export function loadConfig(env = process.env, options = {}) {
     idleSleepMs: optional("IDLE_SLEEP_MS") || "30000",
     analysisPollMs: optional("ANALYSIS_POLL_MS") || "20000",
     prIntervalMs: optional("PR_INTERVAL_MS") || "60000",
+    maxOpenPrs: optional("MAX_OPEN_PRS") || "10",
     jobId: optional("JOB_ID") || "",
+    encryptionKey: optional("ENCRYPTION_MASTER_KEY") || "",
+    checkoutsDir: optional("CHECKOUTS_DIR") || ".worktrees/connected",
+    githubBaseBranch: optional("GITHUB_BASE_BRANCH")?.trim() || "main",
     harnessDir: optional("OMEGA_HARNESS_DIR") || `.omega/${role === "worker" ? env.WORKER_ID : "control"}`,
     sonarHostUrl: optional("SONAR_HOST_URL") || "https://sonarcloud.io",
-    sonarToken: env.SONAR_TOKEN,
-    sonarOrganization: env.SONAR_ORGANIZATION,
-    sonarTargetProjectKey: env.SONAR_PROJECT_KEY,
-    githubToken: env.GITHUB_TOKEN,
-    githubTargetRepo: env.GITHUB_REPO,
+    sonarToken: env.SONAR_TOKEN ?? "",
+    sonarOrganization: env.SONAR_ORGANIZATION ?? "",
+    sonarTargetProjectKey: env.SONAR_PROJECT_KEY ?? "",
+    githubToken: env.GITHUB_TOKEN ?? "",
+    githubTargetRepo: env.GITHUB_REPO ?? "",
     githubBotName: optional("GITHUB_BOT_NAME") || "vigilante-bot",
     githubBotEmail: optional("GITHUB_BOT_EMAIL") || "bot@vigilante.local",
     githubOwner: optional("GITHUB_OWNER") || "",
@@ -191,6 +205,7 @@ export function loadConfig(env = process.env, options = {}) {
 
   const requiredList = REQUIRED[/** @type {'control'|'worker'} */ (role)];
   for (const envName of requiredList) {
+    if (raw.encryptionKey && FIXED_REPO_SETTINGS.includes(envName)) continue;
     if (!env[envName]) {
       missing.push(envName);
     }
@@ -217,7 +232,7 @@ export function loadConfig(env = process.env, options = {}) {
     invalid.push("BUDGET_USD");
   }
 
-  if (env.GITHUB_REPO !== undefined && !isValidRepo(raw.githubTargetRepo)) {
+  if (optional("GITHUB_REPO") !== undefined && !isValidRepo(raw.githubTargetRepo)) {
     invalid.push("GITHUB_REPO");
   }
 
@@ -252,6 +267,9 @@ export function loadConfig(env = process.env, options = {}) {
     analysisPollMs: Number(raw.analysisPollMs),
     prIntervalMs: Number(raw.prIntervalMs),
     jobId: raw.jobId ? String(raw.jobId) : null,
+    encryptionKey: /** @type {string} */ (raw.encryptionKey),
+    checkoutsDir: /** @type {string} */ (raw.checkoutsDir),
+    managedCheckout: false,
     harnessDir: /** @type {string} */ (raw.harnessDir),
     sonar: Object.freeze({
       hostUrl: /** @type {string} */ (raw.sonarHostUrl),
@@ -264,7 +282,9 @@ export function loadConfig(env = process.env, options = {}) {
       targetRepo: /** @type {string} */ (raw.githubTargetRepo),
       botName: /** @type {string} */ (raw.githubBotName),
       botEmail: /** @type {string} */ (raw.githubBotEmail),
-      owner: /** @type {string} */ (raw.githubOwner)
+      owner: /** @type {string} */ (raw.githubOwner),
+      baseBranch: /** @type {string} */ (raw.githubBaseBranch),
+      maxOpenPrs: Math.min(Number(raw.maxOpenPrs), MAX_OPEN_PRS)
     }),
     model: Object.freeze({
       budgetUsd: Number(raw.budgetUsd)

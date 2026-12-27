@@ -196,19 +196,19 @@ describe("control/planCli main with a database", { skip }, () => {
     const first = await run(["--job", jobId, "--repo-dir", repoDir]);
     assert.equal(first.err, "");
     assert.equal(first.code, EXIT_OK);
-    assert.match(first.out, new RegExp(`^plan job ${jobId}: found 23, safe 11, tasks 4, deferred 2, already planned 0`));
+    assert.match(first.out, new RegExp(`^plan job ${jobId}: found 23, safe 12, tasks 5, deferred 2, already planned 0`));
     assert.match(first.out, /rule_denied=1/);
     const afterFirst = await pool.query("SELECT count(*)::int AS n FROM tasks WHERE job_id = $1", [jobId]);
-    assert.equal(afterFirst.rows[0].n, 4);
+    assert.equal(afterFirst.rows[0].n, 5);
 
     const second = await run(["--job", jobId, "--repo-dir", repoDir]);
     assert.equal(second.code, EXIT_OK);
-    assert.match(second.out, /tasks 0, deferred 0, already planned 4/);
+    assert.match(second.out, /tasks 0, deferred 0, already planned 5/);
     const afterSecond = await pool.query(
       "SELECT (SELECT count(*) FROM tasks WHERE job_id = $1)::int AS tasks, (SELECT count(*) FROM task_issues WHERE job_id = $1)::int AS issues",
       [jobId]
     );
-    assert.deepEqual(afterSecond.rows[0], { tasks: 4, issues: 11 });
+    assert.deepEqual(afterSecond.rows[0], { tasks: 5, issues: 12 });
   });
 
   it("reports an unknown job without a stack trace", async () => {
@@ -217,10 +217,10 @@ describe("control/planCli main with a database", { skip }, () => {
     assert.equal(result.err, "plan: Job 999999999 not found\n");
   });
 
-  it("reports a missing checkout from the agent as a failure", async () => {
+  it("plans from SonarQube alone, before the repository was ever cloned", async () => {
     const jobId = await createJob();
     const result = await run(["--job", jobId, "--repo-dir", path.join(workDir, "missing")]);
-    assert.equal(result.code, EXIT_FAILED);
-    assert.match(result.err, /Target repo checkout not found/);
+    assert.equal(result.code, EXIT_OK, result.err);
+    assert.match(result.out, /tasks 5/);
   });
 });
