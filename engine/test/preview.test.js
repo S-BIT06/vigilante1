@@ -19,14 +19,16 @@ async function preview(answers, options) {
 describe("control/preview", () => {
   it("counts what the Planner would plan", async () => {
     const { result } = await preview({ allowedRules: ["S3504"], excludedFiles: ["lib/excluded.js"] });
-    assert.deepEqual([result.analysed, result.found, result.qualifying, result.files], [true, 23, 11, 4]);
-    assert.deepEqual(result.byRule, { S3504: 11 });
+    assert.deepEqual([result.analysed, result.found, result.qualifying, result.files.length], [true, 23, 11, 4]);
+    const planned = result.files.flatMap(({ issues }) => issues);
+    assert.equal(planned.length, 11);
+    assert.ok(planned.every(({ key, rule, message, line }) => key && rule === "S3504" && message && Number.isInteger(line)));
     assert.equal(result.unsafeByReason.excluded, 1);
   });
 
   it("names the switched-off rules when nothing qualifies, so the user can add one", async () => {
     const { result } = await preview({ allowedRules: ["S9999"] });
-    assert.deepEqual([result.qualifying, result.files], [0, 0]);
+    assert.deepEqual([result.qualifying, result.files], [0, []]);
     assert.equal(result.notAllowed[0].rule, "S3504");
     assert.ok(result.notAllowed.length <= 5);
     assert.ok(!result.notAllowed.some(({ rule }) => rule === "S3776"), "a denied rule cannot be added");
