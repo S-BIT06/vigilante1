@@ -1,10 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq } from 'drizzle-orm';
+import { normalizeRules } from '@vigilante/shared';
 import type { VigilanteDb } from '../db/index.js';
 import { encryptedCredentials, pullRequests, repositories } from '../db/schema.js';
 import { decryptSecret } from '../security/crypto.js';
 import { makeRequireAuth } from '../security/authMiddleware.js';
-import { fetchGitHubPullRequestStatus } from '../services/github.js';
+import { closeGitHubPullRequest, fetchGitHubPullRequestStatus } from '../services/github.js';
 
 export function registerPullRequestRoutes(app: FastifyInstance, db: VigilanteDb) {
   const requireAuth = makeRequireAuth(db);
@@ -87,7 +88,7 @@ export function registerPullRequestRoutes(app: FastifyInstance, db: VigilanteDb)
     return reply.send({ status: pr.status === 'rejected' ? 'rejected' : nextStatus });
   });
 
-  // P2: Reject with reason suppresses similar fix patterns on that repository
+  // Closes the pull request on GitHub, so its place is free again, and stops proposing its rules on that repository
   app.post('/api/pull-requests/:id/reject', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const reason = ((request.body as { reason?: string; ruleToSuppress?: string })?.reason || '').trim();
@@ -107,27 +108,47 @@ export function registerPullRequestRoutes(app: FastifyInstance, db: VigilanteDb)
       return reply.status(404).send({ error: 'Pull request not found.' });
     }
 
+    const [repo] = await db
+      .select()
+      .from(repositories)
+      .where(eq(repositories.id, pr.repositoryId))
+      .limit(1);
+    const [ghCred] = await db
+      .select()
+      .from(encryptedCredentials)
+      .where(
+        and(
+          eq(encryptedCredentials.userId, request.auth!.userId),
+          eq(encryptedCredentials.kind, 'github_oauth'),
+        ),
+      )
+      .limit(1);
+    if (repo && ghCred && pr.githubPrNumber) {
+      try {
+        await closeGitHubPullRequest(decryptSecret(ghCred), repo.githubOwner, repo.githubName, pr.githubPrNumber);
+      } catch (err) {
+        return reply.status(502).send({
+          error: err instanceof Error ? err.message : 'GitHub did not close the pull request.',
+        });
+      }
+    }
+
     const now = new Date().toISOString();
     await db
       .update(pullRequests)
       .set({ status: 'rejected', rejectionReason: reason, updatedAt: now })
       .where(eq(pullRequests.id, id));
 
-    const repoRows = await db
-      .select()
-      .from(repositories)
-      .where(eq(repositories.id, pr.repositoryId))
-      .limit(1);
-    const repo = repoRows[0];
     if (repo) {
-      const existingAllowed = JSON.parse(repo.allowedRulesJson) as string[];
+      const existingAllowed = normalizeRules(JSON.parse(repo.allowedRulesJson) as string[]);
       const existingRejected = JSON.parse(repo.rejectedPatternsJson) as string[];
 
-      const matchRule = ruleToSuppress || pr.title.match(/fix\(([^)]+)\)/)?.[1];
-      const nextAllowed = matchRule
-        ? existingAllowed.filter((r) => r !== matchRule)
-        : existingAllowed;
-      const nextRejected = [...new Set([...existingRejected, `${matchRule || pr.title}: ${reason}`])];
+      const titleRules = pr.title.match(/fix\(([^)]+)\)/)?.[1].split(', ');
+      const suppressed = normalizeRules(ruleToSuppress ? [ruleToSuppress] : (titleRules ?? []));
+      const nextAllowed = existingAllowed.filter((rule) => !suppressed.includes(rule));
+      const nextRejected = [
+        ...new Set([...existingRejected, `${suppressed.join(', ') || pr.title}: ${reason}`]),
+      ];
 
       await db
         .update(repositories)

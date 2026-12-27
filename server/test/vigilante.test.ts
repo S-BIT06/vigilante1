@@ -9,13 +9,11 @@ import {
   nightShifts,
   pullRequests,
   repositories,
-  shiftTasks,
   users,
 } from '../src/db/schema.js';
 import { hashPassword } from '../src/security/password.js';
 import { buildApp } from '../src/app.js';
 import {
-  buildSanitizedTestEnv,
   decryptSecret,
   encryptSecret,
   hashToken,
@@ -23,7 +21,7 @@ import {
 } from '../src/security/crypto.js';
 import { createUserSession, seedDefaultGitHubRepositoryIfEmpty } from '../src/routes/auth.js';
 import { devEmailOutbox } from '../src/services/email.js';
-import { OmegaEngine } from '../src/worker/omega.js';
+import { ShiftMirror } from '../src/services/shiftMirror.js';
 
 function parseSetCookie(headers: Record<string, string | string[] | undefined>) {
   const raw = headers['set-cookie'];
@@ -224,24 +222,12 @@ describe('Vigilante Server Security, Access Control, Key Vault & Worker Recovery
     expect(patchB.statusCode).toBe(404);
   });
 
-  it('encrypts secrets with AES-256-GCM, strips secrets from test env, and redacts reports', () => {
+  it('encrypts secrets with AES-256-GCM and redacts reports', () => {
     const rawKey = 'sk-super-secret-token-9876';
     const blob = encryptSecret(rawKey);
     expect(blob.ciphertext).not.toContain(rawKey);
     expect(blob.last4).toBe('9876');
     expect(decryptSecret(blob)).toBe(rawKey);
-
-    const sanitized = buildSanitizedTestEnv({
-      PATH: process.env.PATH,
-      VIGILANTE_SECRET: 'top-secret',
-      GITHUB_CLIENT_SECRET: 'gh-secret',
-      OPENAI_API_KEY: rawKey,
-      NODE_ENV: 'test',
-    });
-    expect(sanitized.VIGILANTE_SECRET).toBeUndefined();
-    expect(sanitized.GITHUB_CLIENT_SECRET).toBeUndefined();
-    expect(sanitized.OPENAI_API_KEY).toBeUndefined();
-    expect(sanitized.VIGILANTE_SANDBOX).toBe('1');
 
     const redacted = redactSecrets(`Failed with key ${rawKey} in log`, [rawKey]);
     expect(redacted).not.toContain(rawKey);
@@ -297,205 +283,7 @@ describe('Vigilante Server Security, Access Control, Key Vault & Worker Recovery
     expect(editedRes.json().repository.isDefaultFromGithub).toBe(false);
   });
 
-  it('enforces max 2 attempts, triple-gate checks, and resumes interrupted tasks without repeating finished work', async () => {
-    const now = new Date().toISOString();
-    const userId = crypto.randomUUID();
-    const repoId = crypto.randomUUID();
-    const shiftId = crypto.randomUUID();
-
-    await ctx.db.insert(users).values({
-      id: userId,
-      email: 'omega@gmail.com',
-      gmailVerifiedAt: now,
-      displayName: 'Omega Tester',
-      createdAt: now,
-    });
-    await ctx.db.insert(repositories).values({
-      id: repoId,
-      userId,
-      githubOwner: 'omega',
-      githubName: 'codebase',
-      fullName: 'omega/codebase',
-      defaultBranch: 'main',
-      selectedBranch: 'main',
-      sonarProjectKey: 'omega_codebase',
-      allowedRulesJson: JSON.stringify(['typescript:S1128']),
-      excludedPathsJson: JSON.stringify([]),
-      rejectedPatternsJson: JSON.stringify([]),
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    const ghEnc = encryptSecret('ghp_test_token_123456');
-    const sonarEnc = encryptSecret('sqp_test_token_123456');
-    const llmEnc = encryptSecret('sk-test-token-123456');
-    await ctx.db.insert(encryptedCredentials).values([
-      {
-        id: crypto.randomUUID(),
-        userId,
-        kind: 'github_oauth',
-        provider: 'github',
-        modelName: 'omega',
-        ciphertext: ghEnc.ciphertext,
-        iv: ghEnc.iv,
-        authTag: ghEnc.authTag,
-        last4: ghEnc.last4,
-        updatedAt: now,
-      },
-      {
-        id: crypto.randomUUID(),
-        userId,
-        kind: 'sonarqube',
-        provider: 'sonarqube',
-        modelName: 'omega_codebase',
-        ciphertext: sonarEnc.ciphertext,
-        iv: sonarEnc.iv,
-        authTag: sonarEnc.authTag,
-        last4: sonarEnc.last4,
-        updatedAt: now,
-      },
-      {
-        id: crypto.randomUUID(),
-        userId,
-        kind: 'llm_default',
-        provider: 'openai',
-        modelName: 'gpt-4o-mini',
-        ciphertext: llmEnc.ciphertext,
-        iv: llmEnc.iv,
-        authTag: llmEnc.authTag,
-        last4: llmEnc.last4,
-        updatedAt: now,
-      },
-    ]);
-
-    await ctx.db.insert(nightShifts).values({
-      id: shiftId,
-      userId,
-      repositoryId: repoId,
-      status: 'running',
-      isDryRun: false,
-      configJson: JSON.stringify({ budgetLimitUsd: 10, maxPullRequests: 5 }),
-      startedAt: now,
-      endsAt: new Date(Date.now() + 3600_000).toISOString(),
-      createdAt: now,
-    });
-
-    const doneTaskId = crypto.randomUUID();
-    const interruptedTaskId = crypto.randomUUID();
-    const flakyTaskId = crypto.randomUUID();
-
-    await ctx.db.insert(shiftTasks).values([
-      {
-        id: doneTaskId,
-        shiftId,
-        userId,
-        repositoryId: repoId,
-        sonarIssueKey: 'ISSUE-DONE',
-        sonarRule: 'typescript:S1128',
-        sonarMessage: 'Already done',
-        filePath: 'src/alreadyDone.ts',
-        status: 'done',
-        attemptCount: 1,
-        qualityGateStatus: 'OK',
-        issueGone: true,
-        updatedAt: now,
-        createdAt: now,
-      },
-      {
-        id: interruptedTaskId,
-        shiftId,
-        userId,
-        repositoryId: repoId,
-        sonarIssueKey: 'ISSUE-MID',
-        sonarRule: 'typescript:S1128',
-        sonarMessage: 'Interrupted mid-fix',
-        filePath: 'src/interrupted.ts',
-        status: 'fixing', // Left mid-flight when server crashed!
-        attemptCount: 0,
-        updatedAt: now,
-        createdAt: now,
-      },
-      {
-        id: flakyTaskId,
-        shiftId,
-        userId,
-        repositoryId: repoId,
-        sonarIssueKey: 'ISSUE-FLAKY',
-        sonarRule: 'typescript:S1481',
-        sonarMessage: 'Always fails tests',
-        filePath: 'src/flaky.ts',
-        status: 'queued',
-        attemptCount: 0,
-        updatedAt: now,
-        createdAt: now,
-      },
-    ]);
-
-    const executedFiles: string[] = [];
-    let prCounter = 10;
-
-    const omega = new OmegaEngine(ctx.db, {
-      prepareWorkspace: async () => {},
-      executeTirion: async (input) => {
-        executedFiles.push(input.filePath);
-        if (input.filePath === 'src/flaky.ts') {
-          return {
-            ok: false,
-            diffText: '--- diff',
-            testOutput: '1 test failed',
-            explanation: 'Attempted cleanup',
-            tokensUsed: 150,
-            costUsd: 0.001,
-            failureReason: 'Test suite failed',
-            userActionHint: 'Fix flaky test',
-          };
-        }
-        return {
-          ok: true,
-          diffText: '--- a/src/interrupted.ts\n+++ b/src/interrupted.ts\n-import x;',
-          testOutput: 'All tests passed',
-          explanation: 'Removed unused import',
-          tokensUsed: 200,
-          costUsd: 0.0015,
-          commitBranch: `vigilante/fix-${input.taskId.slice(0, 8)}`,
-        };
-      },
-      checkQualityGate: async () => 'OK',
-      checkIssueGone: async () => true,
-      openPullRequest: async () => ({
-        number: ++prCounter,
-        html_url: `https://github.com/omega/codebase/pull/${prCounter}`,
-      }),
-    });
-
-    const resumed = await omega.resumeInterruptedShifts();
-    expect(resumed).toEqual([shiftId]);
-
-    // Wait for background shift loop to complete
-    await omega.startShiftLoop(shiftId);
-
-    // Done task was NEVER re-executed!
-    expect(executedFiles.includes('src/alreadyDone.ts')).toBe(false);
-    // Interrupted task resumed and finished once
-    expect(executedFiles.filter((f) => f === 'src/interrupted.ts').length).toBe(1);
-    // Flaky task ran exactly 2 attempts (max 2) then moved to needs_you
-    expect(executedFiles.filter((f) => f === 'src/flaky.ts').length).toBe(2);
-
-    const updatedInterrupted = (
-      await ctx.db.select().from(shiftTasks).where(eq(shiftTasks.id, interruptedTaskId))
-    )[0];
-    expect(updatedInterrupted.status).toBe('done');
-    expect(updatedInterrupted.crashRecoveryCount).toBe(1);
-    expect(updatedInterrupted.prId).toBeTruthy();
-
-    const updatedFlaky = (
-      await ctx.db.select().from(shiftTasks).where(eq(shiftTasks.id, flakyTaskId))
-    )[0];
-    expect(updatedFlaky.status).toBe('needs_you');
-    expect(updatedFlaky.attemptCount).toBe(2);
-  });
-
-  it('supports "Stop safely" pausing after current step, Developer Mode password re-entry with last4 masking, and PR rejection suppression', async () => {
+  it('supports Developer Mode password re-entry with last4 masking, and PR rejection suppression', async () => {
     const { app } = await buildApp(ctx.db);
     const now = new Date().toISOString();
     const userId = crypto.randomUUID();
@@ -622,16 +410,14 @@ describe('Vigilante Server Security, Access Control, Key Vault & Worker Recovery
     const updatedRepo = (
       await ctx.db.select().from(repositories).where(eq(repositories.id, repoId))
     )[0];
-    expect(JSON.parse(updatedRepo.allowedRulesJson)).not.toContain('typescript:S1128');
+    expect(JSON.parse(updatedRepo.allowedRulesJson)).toEqual(['S1481']);
 
-    // Stop safely finishes cleanly
-    const omega = new OmegaEngine(ctx.db);
-    const stopped = await omega.requestSafeStop(shiftId, userId);
-    expect(stopped).toBe(true);
-    const pausedShift = (
+    // Shifts of versions that ran them inside the app can never finish, so they are closed
+    await new ShiftMirror(ctx.db).closeLocalShifts();
+    const closedShift = (
       await ctx.db.select().from(nightShifts).where(eq(nightShifts.id, shiftId))
     )[0];
-    expect(pausedShift.status).toBe('pausing');
+    expect(closedShift.status).toBe('cancelled');
   });
 
   it('exposes OAuth provider readiness, redirects gracefully when unconfigured, and links Google OAuth accounts', async () => {

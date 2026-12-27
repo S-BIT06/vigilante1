@@ -146,35 +146,23 @@ export async function fetchGitHubRepoCheck(
   };
 }
 
-export async function openGitHubPullRequest(params: {
-  token: string;
-  owner: string;
-  repo: string;
-  head: string;
-  base: string;
-  title: string;
-  body: string;
-}): Promise<{ number: number; html_url: string }> {
-  const res = await fetch(`https://api.github.com/repos/${params.owner}/${params.repo}/pulls`, {
-    method: 'POST',
+export async function closeGitHubPullRequest(
+  token: string,
+  owner: string,
+  repo: string,
+  prNumber: number,
+): Promise<void> {
+  const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls/${prNumber}`, {
+    method: 'PATCH',
     headers: {
-      Authorization: `Bearer ${params.token}`,
+      Authorization: `Bearer ${token}`,
       Accept: 'application/vnd.github+json',
       'User-Agent': 'Vigilante-Agent',
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      title: params.title,
-      head: params.head,
-      base: params.base,
-      body: params.body,
-    }),
+    body: JSON.stringify({ state: 'closed' }),
   });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`GitHub PR creation failed (${res.status}): ${errText}`);
-  }
-  return (await res.json()) as { number: number; html_url: string };
+  if (!res.ok) throw new Error(`GitHub did not close the pull request (${res.status}).`);
 }
 
 export async function fetchGitHubPullRequestStatus(

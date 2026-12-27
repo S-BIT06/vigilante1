@@ -55,6 +55,9 @@ export function createFakeSonarServer(options) {
     options.onRequest?.(url);
     const isReady = !options.readyFile || existsSync(options.readyFile);
     switch (url.pathname) {
+      case "/api/components/show":
+        sendJson(response, 200, { component: { key: url.searchParams.get("component"), organization: "fake-org" } });
+        return;
       case "/api/project_analyses/search": {
         const revision = await branchRevision(options.originDir, "main");
         const known = revision !== null && (!options.firstNight || scanned.has(revision));
