@@ -15,25 +15,25 @@ const HELP_ARTICLES = [
     id: 'sonarqube-token',
     title: 'Connecting SonarQube Cloud',
     category: 'Setup',
-    body: 'Create a SonarQube Cloud user token and paste it alongside your project key. Vigilante queries only issues matching your allowed safe rules and verifies both the Quality Gate and issue closure before opening a pull request.',
+    body: 'Create a SonarQube Cloud user token and paste it alongside your project key. Your server scans each fix as a draft pull request and keeps it only when SonarQube accepts it and the issue is gone.',
   },
   {
     id: 'night-shift-safety',
     title: 'Safety Guardrails & Never Auto-Merging',
     category: 'Safety',
-    body: 'Vigilante fixes at most one file per task, runs at most 2 attempts per issue, strips all Vigilante and API secrets from target test environments, and never merges pull requests without human approval on GitHub.',
+    body: 'Vigilante fixes at most one file per task, tries at most twice, keeps its keys out of your tests, and opens drafts only. It never merges a pull request.',
   },
   {
     id: 'stop-safely',
     title: 'How "Stop safely" and Crash Recovery Work',
     category: 'Night Shifts',
-    body: 'All shift state lives on the server so you can close your laptop or browser tab. Clicking "Stop safely" completes the current step cleanly before pausing. If the server restarts, Omega resumes from the last checkpoint without repeating completed tasks.',
+    body: 'Shifts run on your server, so you can turn off your PC. "Stop safely" lets the server finish the step it is on. If the server restarts, it goes on from the last finished step.',
   },
   {
     id: 'developer-mode',
     title: 'Developer Mode & Custom Model Endpoints',
     category: 'Advanced',
-    body: 'Enable Developer Mode in Settings after re-verifying your password (or GitHub handle). You can assign separate providers, keys, and custom endpoints for Tirion and Omega across Attempt 1 and Repair Attempt 2. Custom endpoints receive repository source code.',
+    body: 'Enable Developer Mode in Settings after re-verifying your password (or GitHub handle). It shows costs per model and success per rule. Night shifts use the models signed in on your server.',
   },
 ];
 
