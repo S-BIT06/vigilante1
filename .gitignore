@@ -11,3 +11,5 @@ server/workspaces/
 *.db-shm
 .DS_Store
 *.tsbuildinfo
+# Agent skills are pinned in skills-lock.json; restore them with: npx skills install
+/.claude/skills/
