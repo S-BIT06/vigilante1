@@ -70,6 +70,27 @@ describe("what a shift leaves behind", { skip }, () => {
     await db.pool.query("DELETE FROM tasks WHERE job_id = $1", [jobId]);
   });
 
+  it("records why a plan fails once, not on every pass", async () => {
+    const jobId = await newJob("me/broken");
+    let message = "SonarQube refused the key";
+    const deps = {
+      db: db.pool,
+      log,
+      now: async () => new Date(),
+      planFailures: new Map(),
+      planJob: async () => {
+        throw new Error(message);
+      }
+    };
+    await runTick(deps);
+    await runTick(deps);
+    message = "GitHub refused the key";
+    await runTick(deps);
+    const { rows } = await db.pool.query("SELECT detail FROM events WHERE job_id = $1 AND kind = 'plan_failed' ORDER BY id", [jobId]);
+    assert.deepEqual(rows.map((row) => row.detail.error), ["SonarQube refused the key", "GitHub refused the key"]);
+    await stopJob(db.pool, jobId, "manual");
+  });
+
   it("closes the drafts of unfinished fixes once, after the last worker let go", async () => {
     const jobId = await newJob();
     const unfinished = await addTask(jobId, { file: "a.js", branch: "b", status: "running", aliveSec: 30 });

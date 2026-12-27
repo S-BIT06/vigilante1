@@ -1,6 +1,6 @@
 // @ts-check
 import { createSonarClient, toBareRuleKey } from "../shared/sonar.js";
-import { classifyIssues, componentPath, exclusionsFrom } from "./planner.js";
+import { classifyIssues, exclusionsFrom, rankFiles } from "./planner.js";
 import { loadRules, rulesForJob } from "./rules.js";
 
 /**
@@ -13,9 +13,8 @@ import { loadRules, rulesForJob } from "./rules.js";
  * @property {boolean} analysed False: SonarQube has not scanned the repository yet, so nothing can be said; the server scans it when the shift starts.
  * @property {number} found Open maintainability issues of low or medium severity.
  * @property {number} qualifying Issues Vigilante would fix.
- * @property {number} files Files they are in, so the number of pull requests.
+ * @property {Array<{ file: string, issues: Array<{ key: string, rule: string, message: string, line: number }> }>} files The files they are in, in the order they would be fixed: one pull request each.
  * @property {Record<string, number>} unsafeByReason
- * @property {Record<string, number>} byRule Qualifying issues per bare rule key.
  * @property {Array<{ rule: string, count: number }>} notAllowed Rules with the most issues that are switched off, most first.
  */
 
@@ -23,12 +22,12 @@ const TOP_RULES = 5;
 
 /**
  * @param {string[]} rules
- * @returns {Record<string, number>}
+ * @returns {Map<string, number>}
  */
 function countRules(rules) {
-  /** @type {Record<string, number>} */
-  const counts = {};
-  for (const rule of rules) counts[rule] = (counts[rule] ?? 0) + 1;
+  /** @type {Map<string, number>} */
+  const counts = new Map();
+  for (const rule of rules) counts.set(rule, (counts.get(rule) ?? 0) + 1);
   return counts;
 }
 
@@ -51,10 +50,12 @@ export async function previewShift({ sonar: { projectKey, ...connection }, answe
     analysed: analyses.length > 0,
     found: issues.length,
     qualifying: safe.length,
-    files: new Set(safe.map(({ issue }) => componentPath(issue.component, projectKey))).size,
+    files: rankFiles(safe).map(({ file, issues: found }) => ({
+      file,
+      issues: found.map(({ key, rule, message, line }) => ({ key, rule: toBareRuleKey(rule), message, line: line ?? 0 }))
+    })),
     unsafeByReason,
-    byRule: countRules(safe.map(({ issue }) => toBareRuleKey(issue.rule))),
-    notAllowed: Object.entries(countRules(switchedOff))
+    notAllowed: [...countRules(switchedOff)]
       .map(([rule, count]) => ({ rule, count }))
       .sort((a, b) => b.count - a.count || (a.rule < b.rule ? -1 : 1))
       .slice(0, TOP_RULES)

@@ -45,6 +45,7 @@ const HOUR_MS = 3_600_000;
  * @property {(job: import("../shared/db.js").JobRow) => Promise<import("./planner.js").PlanCounts>} planJob
  * @property {(job: import("../shared/db.js").JobRow) => Promise<unknown>} [reportJob] Writes the report of an ended job. Without it no reports are written.
  * @property {(job: Pick<import("../shared/db.js").JobRow, "id"|"repo"|"answers">, taskIds: string[]) => Promise<number[]>} [closeLeftovers] Closes draft pull requests of fixes an ended job never finished.
+ * @property {Map<string, string>} [planFailures] The last failure recorded per job, so a plan that fails every minute is one event.
  * @property {Map<string, Promise<TickAction>>} [planning] Plans under way. With it a pass does not wait for a plan: a first scan can take many minutes, and other jobs must still be stopped in time.
  * @property {Log} log
  */
@@ -77,6 +78,20 @@ async function stopWithReason({ db, log }, job, reason, detail) {
 }
 
 /**
+ * Tells the person who started the shift why nothing is planned, for example a key that was refused.
+ * @param {SchedulerDeps} deps
+ * @param {import("../shared/db.js").JobRow} job
+ * @param {unknown} error
+ */
+async function recordPlanFailure({ db, planFailures }, job, error) {
+  if (!planFailures) return;
+  const text = messageOf(error);
+  if (planFailures.get(job.id) === text) return;
+  planFailures.set(job.id, text);
+  await recordEvent(db, { jobId: job.id, worker: "control", kind: "plan_failed", detail: { error: text } });
+}
+
+/**
  * Runs the Planner for the hour, if nobody did yet. A failed run gives the hour back, so the next
  * pass tries again.
  * @param {SchedulerDeps} deps
@@ -90,10 +105,12 @@ async function planOncePerHour(deps, job, hour) {
   try {
     const counts = await planJob(job);
     log.info("planned", { jobId: job.id, hour: hour.toISOString(), ...counts });
+    deps.planFailures?.delete(job.id);
     return "planned";
   } catch (error) {
     await releasePlanRun(db, { jobId: job.id, hourStart: hour });
     log.error("plan failed; will try again", { jobId: job.id, hour: hour.toISOString(), err: error });
+    await recordPlanFailure(deps, job, error);
     return "plan_failed";
   }
 }
@@ -288,8 +305,11 @@ function leftoverCloser(processConfig, pool) {
  */
 async function plannerFor(processConfig, pool, fetchImpl, log) {
   const sharedRules = await loadRules();
-  return async (job) => {
-    const config = await loadJobConfig(pool, processConfig, job);
+  /**
+   * @param {import("../shared/config.js").Config} config Of the job.
+   * @param {import("../shared/db.js").JobRow} job
+   */
+  async function planWith(config, job) {
     const sonar = createSonarClient({ ...config.sonar, fetch: fetchImpl });
     if (config.managedCheckout) {
       const targetRepo = createTargetRepo({ config, log });
@@ -309,6 +329,15 @@ async function plannerFor(processConfig, pool, fetchImpl, log) {
       workerId: config.workerId
     });
     return counts;
+  }
+  return async (job) => {
+    const config = await loadJobConfig(pool, processConfig, job);
+    try {
+      return await planWith(config, job);
+    } catch (error) {
+      // The message reaches the log and the job's events; only here are the job's own keys known.
+      throw new Error(redact(messageOf(error), [config.github.token, config.sonar.token]), { cause: error });
+    }
   };
 }
 
@@ -344,12 +373,14 @@ export async function main(env = process.env, options = {}) {
     try {
       /** @type {NonNullable<SchedulerDeps["planning"]>} */
       const planning = new Map();
+      /** @type {SchedulerDeps} */
       const deps = {
         db: pool,
         now: options.now ? async () => /** @type {() => Date} */ (options.now)() : () => databaseNow(pool),
         planJob: await plannerFor(config, pool, options.fetch, (message, fields) => logger.info(message, fields)),
         closeLeftovers: leftoverCloser(config, pool),
         planning,
+        planFailures: new Map(),
         reportJob: (/** @type {import("../shared/db.js").JobRow} */ job) =>
           runReporterAgent(harness, {
             db: pool,
