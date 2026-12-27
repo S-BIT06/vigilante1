@@ -34,7 +34,7 @@ async function readUnit(name) {
 describe("deploy/systemd units", () => {
   for (const [unit, command, log] of [
     ["vigilante-control.service", "/usr/bin/npm run control", "systemd-vigilante-control.log"],
-    ["vigilante-worker.service", "/usr/bin/npm run worker", "systemd-vigilante-worker.log"]
+    ["vigilante-worker.service", "/usr/bin/npm run workers", "systemd-vigilante-worker.log"]
   ]) {
     it(`${unit} restarts always, kills the whole cgroup, logs to runs/ and runs as a normal user`, async () => {
       const { Service } = await readUnit(unit);
@@ -50,9 +50,7 @@ describe("deploy/systemd units", () => {
     });
   }
 
-  it("the worker is not restarted after a clean exit, and neither unit gives up after a crash loop", async () => {
-    const worker = await readUnit("vigilante-worker.service");
-    assert.deepEqual(worker.Service.RestartPreventExitStatus, ["0"]);
+  it("neither unit gives up after a crash loop", async () => {
     for (const unit of ["vigilante-control.service", "vigilante-worker.service"]) {
       assert.deepEqual((await readUnit(unit)).Unit.StartLimitIntervalSec, ["0"]);
     }

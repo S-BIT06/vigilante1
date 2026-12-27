@@ -17,13 +17,17 @@ import {
   setJobStatus,
   upsertWorker
 } from "../shared/db.js";
+import { loadJobConfig } from "../shared/connections.js";
 import { createGithub } from "../shared/github.js";
 import { createLogger } from "../shared/logger.js";
+import { redact } from "../shared/redact.js";
 import { sleepUnlessAborted } from "../shared/time.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { listOpenRuns } from "./checkpoints.js";
 import { createModelRotation } from "./modelRotation.js";
+import { createOpenPrLimit } from "./openPrLimit.js";
 import { createRunTaskDeps } from "./runTaskDeps.js";
+import { createTargetRepo } from "./targetRepo.js";
 import { runTask } from "./taskWorkflow.js";
 import { checkTirionStatus } from "./tirion.js";
 import { pruneStaleWorktrees } from "./worktree.js";
@@ -152,6 +156,23 @@ export function startLogHeartbeat({ log, intervalMs, activity }) {
 }
 
 /**
+ * Clones or updates the connected repository and installs its packages. A failure goes to the job's
+ * events, because that is where the app looks; the log is on the server.
+ * @param {{ config: import("../shared/config.js").Config, pool: import("../shared/db.js").Queryable, targetRepo: import("./targetRepo.js").TargetRepo }} args
+ * @returns {Promise<void>}
+ */
+async function prepareRepo({ config, pool, targetRepo }) {
+  try {
+    await targetRepo.update();
+    await targetRepo.install();
+  } catch (error) {
+    const message = redact(error instanceof Error ? error.message : String(error), [config.github.token, config.sonar.token]);
+    await recordEvent(pool, { jobId: /** @type {string} */ (config.jobId), worker: config.workerId, kind: "checkout_failed", detail: { error: message } });
+    throw error;
+  }
+}
+
+/**
  * Start-up work: remove worktrees an earlier process left behind, register the worker with what
  * `tirion vortex status` says, and record `worker_start` with the Omega runs this worker may resume
  * (run id, last completed nodes). A missing or unready Tirion is logged, never a crash: the row
@@ -177,10 +198,10 @@ export async function startWorker({ config, pool, log, prune = pruneStaleWorktre
 
 /**
  * Claims a task's lease heartbeat and runs the task state machine under it.
- * @param {{ config: import("../shared/config.js").Config, pool: import("../shared/db.js").Queryable, logger: import("../shared/logger.js").LoggerInstance, github: Parameters<typeof createRunTaskDeps>[0]["github"], stopSignal: AbortSignal }} args
+ * @param {{ config: import("../shared/config.js").Config, pool: import("../shared/db.js").Queryable, logger: import("../shared/logger.js").LoggerInstance, github: Parameters<typeof createRunTaskDeps>[0]["github"], targetRepo: import("./targetRepo.js").TargetRepo, stopSignal: AbortSignal }} args
  * @returns {LoopDeps["processTask"]}
  */
-function taskProcessor({ config, pool, logger, github, stopSignal }) {
+function taskProcessor({ config, pool, logger, github, targetRepo, stopSignal }) {
   // One rotation for the whole worker: the model in use is remembered from task to task.
   const models = createModelRotation({ models: config.tirionModels });
   return async (task, { shouldStop }) => {
@@ -199,6 +220,7 @@ function taskProcessor({ config, pool, logger, github, stopSignal }) {
         pool,
         task,
         github,
+        targetRepo,
         stopSignal,
         shouldStop,
         isFenced: beat.isFenced,
@@ -219,8 +241,16 @@ function taskProcessor({ config, pool, logger, github, stopSignal }) {
  */
 export async function runWorker({ config, pool, logger, stopSignal }) {
   const jobId = /** @type {string} */ (config.jobId);
+  const targetRepo = createTargetRepo({ config, log: (message, fields) => logger.info(message, fields) });
+  await prepareRepo({ config, pool, targetRepo });
   await startWorker({ config, pool, log: logger });
-  const github = createGithub({ token: config.github.token, owner: config.github.owner, minPrIntervalMs: config.prIntervalMs });
+  const github = createGithub({ ...config.github, repo: config.github.targetRepo, minPrIntervalMs: config.prIntervalMs });
+  const limit = createOpenPrLimit({
+    max: config.github.maxOpenPrs,
+    countOpen: () => github.countOpenPrs(config.github.targetRepo),
+    onFull: (open) => recordEvent(pool, { jobId, worker: config.workerId, kind: "pr_limit", detail: { open, max: config.github.maxOpenPrs } })
+  });
+  const processTask = taskProcessor({ config, pool, logger, github, targetRepo, stopSignal });
   const activity = { taskId: null };
   const stopLogging = startLogHeartbeat({ log: logger, intervalMs: LOG_HEARTBEAT_MS, activity });
   try {
@@ -232,11 +262,11 @@ export async function runWorker({ config, pool, logger, stopSignal }) {
       getJob: () => getJob(pool, jobId),
       jobSpend: () => jobSpend(pool, jobId),
       stopJob: (reason) => setJobStatus(pool, jobId, "stopped", reason),
-      claimTask: () => claimTask(pool, { jobId, workerId: config.workerId, leaseSeconds: config.leaseSeconds }),
+      claimTask: async () => claimTask(pool, { jobId, workerId: config.workerId, leaseSeconds: config.leaseSeconds, startedOnly: await limit.isFull() }),
       markCrashLoop: (task) => markCrashLoop(pool, task),
       recordEvent: (kind, detail, task) =>
         recordEvent(pool, { jobId, taskId: task?.id ?? null, ticket: task?.ticket ?? null, worker: config.workerId, kind, detail }),
-      processTask: taskProcessor({ config, pool, logger, github, stopSignal }),
+      processTask: (task, control) => processTask(task, control).finally(limit.refresh),
       sleep: (ms) => sleepUnlessAborted(ms, stopSignal)
     });
   } finally {
@@ -253,8 +283,8 @@ export async function runWorker({ config, pool, logger, stopSignal }) {
 export function defineWorkerAgent(harness, { config, pool, logger, stopSignal }) {
   return harness.defineAgentProcess({
     name: "worker",
-    duty: "Claim one task at a time from the shared task list, fix it with Tirion, verify the fix against SonarQube, open one pull request, and carry on after a crash or a takeover without repeating finished work.",
-    scopes: ["db:tasks:write", "db:events:write", "fs:target-repo:write", "git:push:fork", "github:pr:write", "sonar:read", "process:tirion"],
+    duty: "Claim one task at a time from the shared task list, fix it with Tirion, verify the fix against SonarQube, open one draft pull request, and carry on after a crash or a takeover without repeating finished work.",
+    scopes: ["db:tasks:write", "db:events:write", "fs:target-repo:write", "git:push:connected-repo", "github:pr:write", "sonar:read", "process:tirion"],
     main: async (ctx) => {
       const stop = new AbortController();
       const abort = () => stop.abort();
@@ -307,13 +337,22 @@ export async function main(env = process.env, { stderr = process.stderr, stdout 
     stderr.write(`worker: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
   }
+  const pool = createPool(config.databaseUrl);
+  try {
+    const job = await getJob(pool, config.jobId);
+    if (!job) throw new Error(`Job ${config.jobId} not found`);
+    config = await loadJobConfig(pool, config, job);
+  } catch (error) {
+    stderr.write(`worker: ${redact(error instanceof Error ? error.message : String(error), [config.databaseUrl])}\n`);
+    await pool.end();
+    return 1;
+  }
   const logger = createLogger({
     component: "worker",
     workerId: config.workerId,
     stream: stdout,
-    secrets: [config.sonar.token, config.github.token, config.databaseUrl]
+    secrets: [config.sonar.token, config.github.token, config.databaseUrl, config.encryptionKey]
   });
-  const pool = createPool(config.databaseUrl);
   const stop = new AbortController();
   const cancelExit = installStopHandler({ stop, logger });
   const harnessDir = path.resolve(config.harnessDir);

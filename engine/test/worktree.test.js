@@ -77,13 +77,13 @@ after(async () => {
  */
 async function freshWorktree() {
   const taskId = ++counter;
-  const created = await prepareWorktree({ repoDir: repo, taskId, ticket: taskId * 10 });
+  const created = await prepareWorktree({ repoDir: repo, taskId, ticket: taskId * 10, baseRef: "origin/main" });
   return { ...created, taskId };
 }
 
 describe("worker/worktree prepareWorktree", () => {
   it("creates fix/task-<id>-t<ticket> in .worktrees/ from origin/main", async () => {
-    const { dir, branch } = await prepareWorktree({ repoDir: repo, taskId: 100, ticket: 7 });
+    const { dir, branch } = await prepareWorktree({ repoDir: repo, taskId: 100, ticket: 7, baseRef: "origin/main" });
     assert.equal(branch, "fix/task-100-t7");
     assert.equal(dir, path.join(repo, ".worktrees", "task-100-t7"));
     assert.equal((await git(["rev-parse", "--abbrev-ref", "HEAD"], dir)).trim(), "fix/task-100-t7");
@@ -100,12 +100,12 @@ describe("worker/worktree prepareWorktree", () => {
     await git([...SEED_IDENTITY, "commit", "-m", "late"], other);
     await publish(other, "main");
 
-    const { dir } = await prepareWorktree({ repoDir: repo, taskId: 101, ticket: 1 });
+    const { dir } = await prepareWorktree({ repoDir: repo, taskId: 101, ticket: 1, baseRef: "origin/main" });
     assert.equal(await readFile(path.join(dir, "lib", "late.js"), "utf8"), "const late = 1;\n");
   });
 
   it("starts from the given commit after a takeover", async () => {
-    const first = await prepareWorktree({ repoDir: repo, taskId: 102, ticket: 1 });
+    const first = await prepareWorktree({ repoDir: repo, taskId: 102, ticket: 1, baseRef: "origin/main" });
     await writeFile(path.join(first.dir, "lib", "a.js"), SOURCE.replace("var value0", "let value0"));
     const commit = await commitFile({ dir: first.dir, file: "lib/a.js", rules: ["S3504"], taskId: 102, ticket: 1, identity: BOT });
     await pushBranch({ dir: first.dir, branch: first.branch });
@@ -116,15 +116,15 @@ describe("worker/worktree prepareWorktree", () => {
   });
 
   it("replaces an older worktree of the same name instead of failing", async () => {
-    const first = await prepareWorktree({ repoDir: repo, taskId: 103, ticket: 1 });
+    const first = await prepareWorktree({ repoDir: repo, taskId: 103, ticket: 1, baseRef: "origin/main" });
     await writeFile(path.join(first.dir, "lib", "a.js"), "dirty\n");
-    const again = await prepareWorktree({ repoDir: repo, taskId: 103, ticket: 1 });
+    const again = await prepareWorktree({ repoDir: repo, taskId: 103, ticket: 1, baseRef: "origin/main" });
     assert.equal(again.dir, first.dir);
     assert.equal(await readFile(path.join(again.dir, "lib", "a.js"), "utf8"), SOURCE);
   });
 
   it("rejects ids and refs that are not what they should be", async () => {
-    await assert.rejects(prepareWorktree({ repoDir: repo, taskId: "1; rm", ticket: 1 }), /whole numbers/);
+    await assert.rejects(prepareWorktree({ repoDir: repo, taskId: "1; rm", ticket: 1, baseRef: "origin/main" }), /whole numbers/);
     await assert.rejects(prepareWorktree({ repoDir: repo, taskId: 1, ticket: 1, baseRef: "--upload-pack=x" }), /Unsafe baseRef/);
     assert.equal(worktreeName(5, 6), "task-5-t6");
     assert.equal(branchName("5", "6"), "fix/task-5-t6");
@@ -133,19 +133,19 @@ describe("worker/worktree prepareWorktree", () => {
   it("fails with git's message when there is no origin to fetch from", async () => {
     const lonely = path.join(root, "lonely");
     await git(["init", "-b", "main", lonely], root);
-    await assert.rejects(prepareWorktree({ repoDir: lonely, taskId: 1, ticket: 1 }), /git fetch failed/);
+    await assert.rejects(prepareWorktree({ repoDir: lonely, taskId: 1, ticket: 1, baseRef: "origin/main" }), /git fetch failed/);
   });
 });
 
 describe("worker/worktree ensureWorktreeAt", () => {
   it("returns the existing worktree when it is at the pushed commit", async () => {
-    const { dir, branch } = await prepareWorktree({ repoDir: repo, taskId: 110, ticket: 3 });
+    const { dir, branch } = await prepareWorktree({ repoDir: repo, taskId: 110, ticket: 3, baseRef: "origin/main" });
     const head = (await git(["rev-parse", "HEAD"], dir)).trim();
     assert.equal(await ensureWorktreeAt({ repoDir: repo, branch, commit: head }), dir);
   });
 
   it("makes the worktree at the commit when it is gone, or at another commit", async () => {
-    const first = await prepareWorktree({ repoDir: repo, taskId: 111, ticket: 4 });
+    const first = await prepareWorktree({ repoDir: repo, taskId: 111, ticket: 4, baseRef: "origin/main" });
     await writeFile(path.join(first.dir, "lib", "a.js"), SOURCE.replace("var value0", "let value0"));
     const commit = await commitFile({ dir: first.dir, file: "lib/a.js", rules: ["S3504"], taskId: 111, ticket: 4, identity: BOT });
     await pushBranch({ dir: first.dir, branch: first.branch });

@@ -6,14 +6,20 @@ import { defineSchedulerAgent } from "../agents/schedulerAgent.js";
 import { sandboxFor } from "../sandbox/workspaceOnlyProvider.js";
 import { loadConfig } from "../shared/config.js";
 import { runReporterAgent } from "../agents/reporterAgent.js";
-import { claimPlanRun, claimReportRun, createPool, databaseNow, jobSpend, listJobsNeedingReport, listRunningJobs, recordEvent, releasePlanRun, releaseReportRun, stopJob } from "../shared/db.js";
+import { loadJobConfig } from "../shared/connections.js";
+import { claimPlanRun, claimReportRun, createPool, databaseNow, jobSpend, listJobsNeedingReport, listLeftovers, listRunningJobs, recordEvent, releasePlanRun, releaseReportRun, stopJob } from "../shared/db.js";
+import { createGithub } from "../shared/github.js";
 import { createLogger } from "../shared/logger.js";
 import { redact } from "../shared/redact.js";
 import { createSonarClient } from "../shared/sonar.js";
 import { sleepUnlessAborted } from "../shared/time.js";
+import { closeTaskPrs } from "../worker/openPr.js";
+import { createScanner } from "../worker/sonarScan.js";
+import { createTargetRepo } from "../worker/targetRepo.js";
+import { findEarlierWork } from "./earlierWork.js";
 import { plan } from "./planner.js";
 import { createTirionSummarizer } from "./reportSummary.js";
-import { loadRules } from "./rules.js";
+import { loadRules, rulesForJob } from "./rules.js";
 
 /**
  * The control process (docs/ARCHITECTURE.md sections 3, 4 and 6). For every running job it
@@ -38,12 +44,14 @@ const HOUR_MS = 3_600_000;
  * @property {() => Promise<Date>} now The database's clock unless a test says otherwise.
  * @property {(job: import("../shared/db.js").JobRow) => Promise<import("./planner.js").PlanCounts>} planJob
  * @property {(job: import("../shared/db.js").JobRow) => Promise<unknown>} [reportJob] Writes the report of an ended job. Without it no reports are written.
+ * @property {(job: Pick<import("../shared/db.js").JobRow, "id"|"repo"|"answers">, taskIds: string[]) => Promise<number[]>} [closeLeftovers] Closes draft pull requests of fixes an ended job never finished.
+ * @property {Map<string, Promise<TickAction>>} [planning] Plans under way. With it a pass does not wait for a plan: a first scan can take many minutes, and other jobs must still be stopped in time.
  * @property {Log} log
  */
 
 /**
  * What a pass did for one job.
- * @typedef {"stopped_window_end"|"stopped_budget"|"waiting"|"planned"|"already_planned"|"plan_failed"|"gone"} TickAction
+ * @typedef {"stopped_window_end"|"stopped_budget"|"waiting"|"planned"|"planning"|"already_planned"|"plan_failed"|"gone"} TickAction
  */
 
 /**
@@ -108,7 +116,17 @@ export async function tickJob(deps, job, now) {
     return stopped ? "stopped_budget" : "gone";
   }
   if (job.window_start.getTime() > now.getTime()) return "waiting";
-  return planOncePerHour(deps, job, hourStart(now));
+  const { planning } = deps;
+  if (!planning) return planOncePerHour(deps, job, hourStart(now));
+  if (!planning.has(job.id)) {
+    const run = planOncePerHour(deps, job, hourStart(now)).finally(() => planning.delete(job.id));
+    // A database failure in there ends only this plan; the next pass tries again.
+    planning.set(job.id, run.catch((error) => {
+      deps.log.error("plan failed; will try again", { jobId: job.id, err: error });
+      return "plan_failed";
+    }));
+  }
+  return "planning";
 }
 
 /**
@@ -136,6 +154,31 @@ export async function reportEndedJobs(deps) {
   return written;
 }
 
+const MAX_CLEANUP_TRIES = 5;
+/** @type {Map<string, number>} Failed clean-ups per job, so a revoked key is not tried for ever. */
+const cleanupTries = new Map();
+
+/**
+ * Closes the draft pull requests of fixes that an ended shift never finished checking: nobody will.
+ * @param {SchedulerDeps} deps
+ * @returns {Promise<void>}
+ */
+export async function closeEndedJobsDrafts({ db, log, closeLeftovers }) {
+  if (!closeLeftovers) return;
+  for (const { job, taskIds } of await listLeftovers(db)) {
+    const jobId = String(job.id);
+    const tries = cleanupTries.get(jobId) ?? 0;
+    if (tries >= MAX_CLEANUP_TRIES) continue;
+    try {
+      const closed = await closeLeftovers(job, taskIds);
+      await recordEvent(db, { jobId, worker: "control", kind: "leftovers_closed", detail: { closed } });
+    } catch (error) {
+      cleanupTries.set(jobId, tries + 1);
+      log.error("closing unfinished pull requests failed", { jobId, try: tries + 1, err: error });
+    }
+  }
+}
+
 /**
  * One pass over every running job, then the reports of ended jobs. A failure for one job is logged
  * and does not stop the others.
@@ -154,6 +197,7 @@ export async function runTick(deps) {
     }
   }
   try {
+    await closeEndedJobsDrafts(deps);
     await reportEndedJobs(deps);
   } catch (error) {
     deps.log.error("reporting failed", { err: error });
@@ -211,20 +255,54 @@ function messageOf(error) {
 }
 
 /**
- * @param {import("../shared/config.js").Config} config
+ * @param {import("../shared/config.js").Config} config Of one job.
+ * @returns {ReturnType<typeof createGithub>}
+ */
+function githubFor(config) {
+  return createGithub({ ...config.github, repo: config.github.targetRepo });
+}
+
+/**
+ * @param {import("../shared/config.js").Config} processConfig
+ * @param {import("pg").Pool} pool
+ * @returns {SchedulerDeps["closeLeftovers"]}
+ */
+function leftoverCloser(processConfig, pool) {
+  return async (job, taskIds) => {
+    const config = await loadJobConfig(pool, processConfig, job);
+    const deps = { github: githubFor(config), repo: config.github.targetRepo };
+    const closed = [];
+    for (const taskId of taskIds) {
+      closed.push(...(await closeTaskPrs({ taskId, comment: "Closing: the shift ended before this fix was fully checked.", deps })));
+    }
+    return closed;
+  };
+}
+
+/**
+ * @param {import("../shared/config.js").Config} processConfig
  * @param {import("pg").Pool} pool
  * @param {typeof fetch|undefined} fetchImpl
+ * @param {(message: string, fields?: Record<string, any>) => void} log
  * @returns {Promise<SchedulerDeps["planJob"]>}
  */
-async function plannerFor(config, pool, fetchImpl) {
-  const rules = await loadRules();
-  const sonar = createSonarClient({ ...config.sonar, fetch: fetchImpl });
+async function plannerFor(processConfig, pool, fetchImpl, log) {
+  const sharedRules = await loadRules();
   return async (job) => {
+    const config = await loadJobConfig(pool, processConfig, job);
+    const sonar = createSonarClient({ ...config.sonar, fetch: fetchImpl });
+    if (config.managedCheckout) {
+      const targetRepo = createTargetRepo({ config, log });
+      await targetRepo.update();
+      const analysis = await createScanner({ config, sonar, log }).ensureBaseAnalysis(targetRepo.install);
+      await recordEvent(pool, { jobId: job.id, worker: "control", kind: "scan", detail: { result: analysis } });
+    }
     const { counts } = await plan({
       db: pool,
       sonar,
       job,
-      rules,
+      rules: rulesForJob(sharedRules, job.answers),
+      earlier: await findEarlierWork({ db: pool, github: githubFor(config), repo: job.repo }),
       repoDir: path.resolve(config.targetRepoDir),
       projectKey: config.sonar.targetProjectKey,
       maxIssuesPerTask: config.maxIssuesPerTask,
@@ -264,10 +342,14 @@ export async function main(env = process.env, options = {}) {
     const rootDir = path.resolve(config.harnessDir);
     const harness = await defineHarness({ name: "vigilante-control", rootDir, sandbox: sandboxFor(rootDir) }).start();
     try {
+      /** @type {NonNullable<SchedulerDeps["planning"]>} */
+      const planning = new Map();
       const deps = {
         db: pool,
         now: options.now ? async () => /** @type {() => Date} */ (options.now)() : () => databaseNow(pool),
-        planJob: await plannerFor(config, pool, options.fetch),
+        planJob: await plannerFor(config, pool, options.fetch, (message, fields) => logger.info(message, fields)),
+        closeLeftovers: leftoverCloser(config, pool),
+        planning,
         reportJob: (/** @type {import("../shared/db.js").JobRow} */ job) =>
           runReporterAgent(harness, {
             db: pool,
@@ -283,6 +365,7 @@ export async function main(env = process.env, options = {}) {
         run: (signal) => runSchedulerLoop(deps, { stopSignal: signal, tickMs: options.tickMs, heartbeatMs: options.heartbeatMs }),
         stopSignal: stop.signal
       }).start();
+      await Promise.all(planning.values());
       if (result.error || result.record.status !== "stopped") {
         logger.error("control_stop", { status: result.record.status, err: result.error });
         return 1;

@@ -6,6 +6,21 @@ Last updated: Dec 19, 2026.
 
 ---
 
+## 0. Changed since v2.1 (Dec 27, 2026)
+
+Where this section and the rest of the document differ, this section is right.
+
+- **Any connected repository.** The app writes the repository, branch, SonarQube project and encrypted keys to `connections`. Each job uses its own connection (`src/shared/connections.js`), and each process keeps its own clone under `CHECKOUTS_DIR`. The fork check is gone: a job can only write to the repository it was made for.
+- **No CI needed in the target repository.** The server scans the main branch and every fix itself (`src/worker/sonarScan.js`). SonarQube's Free plan does not analyse other branches, so each fix is scanned as its **draft pull request**.
+- **"Issue gone" is checked on the server.** SonarQube reports only new issues on a pull request, so the same rules run locally before and after the fix (`src/worker/ruleCheck.js`).
+- **Any JavaScript/TypeScript layout.** `src/worker/repoChecks.js` finds the build and the tests that import a file, and uses only commands that pass without the fix.
+- **Files without tests** are fixed when they build and pass SonarQube. The pull request is labelled `untested` and says so.
+- **Pull requests stay drafts**, one per file, at most 10 open per repository. The next plan skips files with an open pull request and issues whose pull request a person closed.
+- **Rules:** ten defaults in `config/rules.json`, replaced per shift by the list picked in the app. The denylist always applies.
+- **`npm run workers`** starts a worker for every running job, so nothing on the server changes when a shift starts.
+
+---
+
 ## 1. What we are building
 
 **Every night, SHARIK-LAYLA fixes safe SonarQube issues in a repo with Tirion. It opens a pull request only when the tests pass, the SonarQube quality gate passes, and SonarQube confirms the issue is gone. A human approves every merge in the morning.**
@@ -263,7 +278,7 @@ JavaScript ESM with JSDoc and `// @ts-check` on Node 22.18+ · Omega 1.4.2 · Ti
 ## 16. Repository layout
 ```
 src/{agents,control,worker,client,sandbox,shared}/  test/  db/migrations/  prompts/
-config/rules.json  scripts/  deploy/{systemd,target-ci}/  runs/  docs/
+config/rules.json  scripts/  deploy/{systemd,vps}/  runs/  docs/
 config/tirion-worker-settings.toml  docker-compose.yml  sonar-project.properties  .github/workflows/
 ```
 

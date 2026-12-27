@@ -1,6 +1,7 @@
 // @ts-check
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { RetryLater } from "../src/shared/retryLater.js";
 import { backoffSeconds, stageFor } from "../src/worker/runTask.js";
 import { runTask } from "../src/worker/taskWorkflow.js";
 import { createDeps, createOutside, createStore } from "./support/fakeTaskStore.js";
@@ -178,6 +179,25 @@ describe("worker/runTask: attempts", () => {
     assert.equal(t.outside.prs.length, 0);
   });
 
+  it("takes the draft of a fix that did not pass out of the review queue", async () => {
+    const failure = { result: /** @type {const} */ ("fail"), reason: "gate_failed", error: "gate" };
+    const t = setup({}, { verify: verifyResults([failure, failure]), closePrs: async (comment) => (comment.includes("(gate_failed)") ? [4] : []) });
+    await t.run();
+    assert.deepEqual(t.events.at(-1), { kind: "pr_closed", detail: { reason: "gate_failed", closed: [4] } });
+  });
+
+  it("still parks the task when its draft cannot be closed", async () => {
+    const failure = { result: /** @type {const} */ ("fail"), reason: "gate_failed", error: "gate" };
+    const t = setup({}, {
+      verify: verifyResults([failure, failure]),
+      closePrs: async () => {
+        throw new Error("GitHub is down");
+      }
+    });
+    assert.deepEqual(await t.run(), { outcome: "needs_human", reason: "gate_failed" });
+    assert.deepEqual(t.events.at(-1), { kind: "pr_close_failed", detail: { reason: "gate_failed", error: "GitHub is down" } });
+  });
+
   it("counts a diff guard refusal as a judged failure", async () => {
     let calls = 0;
     const execute = /** @type {import("../src/worker/runTask.js").RunTaskDeps["execute"]} */ (async () => {
@@ -221,6 +241,7 @@ describe("worker/runTask: attempts", () => {
     assert.equal(t.store.row.status, "skipped");
     assert.equal(t.store.row.reason, "tirion_skip");
     assert.equal(t.store.row.attempts, 0);
+    assert.equal(callsTo(t.calls, "closePrs").length, 0, "there is no branch, so no draft");
   });
 });
 
@@ -293,15 +314,29 @@ describe("worker/runTask: retryable results", () => {
     assert.deepEqual(t.events.find((e) => e.kind === "pause")?.detail.reason, "network");
   });
 
+  it("waits when too many pull requests are open, with the reason", async () => {
+    let full = true;
+    const t = setup({}, {
+      verify: async () => {
+        if (!full) return { result: "pass" };
+        full = false;
+        throw new RetryLater("pr_limit", "10 pull requests are open");
+      }
+    });
+    assert.equal((await t.run()).outcome, "done");
+    assert.deepEqual(t.events.find((e) => e.kind === "pause")?.detail, { reason: "pr_limit", delaySec: 30, retry: 1, step: "verifying", detail: "10 pull requests are open" });
+    assert.equal(t.store.row.attempts, 0);
+  });
+
   it("parks the task, with the error, when a step throws something that is not transient", async () => {
     const t = setup({ step: "pr_open", commit: "c0", branch: "fix/task-7-t70" }, {
       openPr: async () => {
-        throw new Error("Refusing bot/async: it is not a fork");
+        throw new Error("Refusing bot/async: it was renamed");
       }
     });
     const result = await t.run();
     assert.deepEqual(result, { outcome: "needs_human", reason: "worker_error" });
-    assert.match(String(t.store.row.error), /not a fork/);
+    assert.match(String(t.store.row.error), /was renamed/);
   });
 });
 

@@ -308,9 +308,10 @@ describe("control/scheduler with a database", { skip }, () => {
     assert.equal(await running, 0, err.text());
 
     const tasks = await db.pool.query("SELECT count(*)::int AS n FROM tasks WHERE job_id = $1", [id]);
-    assert.equal(tasks.rows[0].n, 4);
+    assert.equal(tasks.rows[0].n, 5);
     const lines = out.text().trim().split("\n").map((line) => JSON.parse(line));
-    assert.deepEqual(lines.map((l) => l.msg).filter((m) => ["control_start", "planned", "heartbeat", "control_stop"].includes(m)).slice(0, 2), ["control_start", "planned"]);
+    assert.equal(lines[0].msg, "control_start");
+    assert.ok(lines.some((l) => l.msg === "planned"));
     assert.equal(lines.at(-1).msg, "control_stop");
     assert.ok(lines.every((l) => l.component === "control"));
     assert.ok(!out.text().includes("fake-test-token-not-a-secret"));

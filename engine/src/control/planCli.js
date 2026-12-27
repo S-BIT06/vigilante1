@@ -6,10 +6,11 @@ import { defineHarness } from "@future-agi/omega-sdk";
 import { definePlannerAgent } from "../agents/plannerAgent.js";
 import { sandboxFor } from "../sandbox/workspaceOnlyProvider.js";
 import { loadConfig } from "../shared/config.js";
+import { loadJobConfig } from "../shared/connections.js";
 import { createPool, getJob } from "../shared/db.js";
 import { redact } from "../shared/redact.js";
 import { createSonarClient } from "../shared/sonar.js";
-import { loadRules } from "./rules.js";
+import { loadRules, rulesForJob } from "./rules.js";
 
 export const USAGE = `Usage: npm run plan -- --job <id> [--repo-dir <path>]
 
@@ -117,16 +118,18 @@ export async function main(argv, options = {}) {
 
 /**
  * Builds the dependencies and runs the planner as an Omega agent process, once.
- * @param {import("../shared/config.js").Config} config
+ * @param {import("../shared/config.js").Config} processConfig
  * @param {CliOptions & { jobId: string, repoDir?: string }} options
  * @returns {Promise<import("./planner.js").PlanCounts>}
  */
-async function runPlanner(config, { jobId, repoDir, fetch, harnessDir = ".omega/planner" }) {
-  const rules = await loadRules();
-  const sonar = createSonarClient({ ...config.sonar, fetch });
-  const pool = createPool(config.databaseUrl);
+async function runPlanner(processConfig, { jobId, repoDir, fetch, harnessDir = ".omega/planner" }) {
+  const pool = createPool(processConfig.databaseUrl);
   try {
-    if (!(await getJob(pool, jobId))) throw new Error(`Job ${jobId} not found`);
+    const job = await getJob(pool, jobId);
+    if (!job) throw new Error(`Job ${jobId} not found`);
+    const config = await loadJobConfig(pool, processConfig, job);
+    const rules = rulesForJob(await loadRules(), job.answers);
+    const sonar = createSonarClient({ ...config.sonar, fetch });
     const rootDir = path.resolve(harnessDir);
     const harness = await defineHarness({ name: "vigilante-planner", rootDir, sandbox: sandboxFor(rootDir) }).start();
     try {

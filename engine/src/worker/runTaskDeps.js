@@ -5,7 +5,7 @@ import { createTaskCheckpoints } from "./checkpoints.js";
 import { createExecutorDeps, execute } from "./executor.js";
 import { pushCommitToBranch } from "./git.js";
 import { createModelRotation } from "./modelRotation.js";
-import { createOpenPrDeps, openOrReusePr } from "./openPr.js";
+import { closeTaskPrs, completePr, createOpenPrDeps, ensureDraftPr } from "./openPr.js";
 import { createVerifierDeps, verify } from "./verifier.js";
 import { ensureWorktreeAt } from "./worktree.js";
 
@@ -19,7 +19,8 @@ import { ensureWorktreeAt } from "./worktree.js";
  * @property {import("../shared/config.js").Config} config
  * @property {import("../shared/db.js").Queryable} pool
  * @property {import("../shared/db.js").TaskRow} task The row returned by claimTask.
- * @property {Pick<ReturnType<typeof import("../shared/github.js").createGithub>, "listPrsByLabel" | "createDraftPr" | "markReady" | "closePr">} github One client per worker, so the PR rate limit holds across tasks.
+ * @property {import("./openPr.js").OpenPrDeps["github"]} github One client per worker, so the PR rate limit holds across tasks.
+ * @property {import("./targetRepo.js").TargetRepo} targetRepo
  * @property {AbortSignal} stopSignal Aborted when the worker is asked to stop; ends a back-off early.
  * @property {() => boolean|Promise<boolean>} shouldStop
  * @property {() => boolean} isFenced
@@ -33,7 +34,7 @@ import { ensureWorktreeAt } from "./worktree.js";
  * runs the Executor again within one claim, so the run keeps the sums it wrote, not the ones it
  * read when the task was claimed.
  * @param {{ tokens: number, cost: number }} usage Updated in place after each accepted write.
- * @param {(fields: Record<string, string|number|null>) => Promise<boolean>} fenced
+ * @param {(fields: import("../shared/db.js").TaskFields) => Promise<boolean>} fenced
  * @returns {import("./executor.js").ExecutorDeps["fencedUpdate"]}
  */
 export function trackUsage(usage, fenced) {
@@ -49,13 +50,15 @@ export function trackUsage(usage, fenced) {
  * @param {TaskBindings} bindings
  * @returns {import("./runTask.js").RunTaskDeps}
  */
-export function createRunTaskDeps({ config, pool, task, github, stopSignal, shouldStop, isFenced, env = process.env, models, log }) {
+export function createRunTaskDeps({ config, pool, task, github, targetRepo, stopSignal, shouldStop, isFenced, env = process.env, models, log }) {
   const ticket = /** @type {string} */ (task.ticket);
-  /** @param {Record<string, string|number|null>} fields */
+  /** @param {import("../shared/db.js").TaskFields} fields */
   const fenced = (fields) => fencedUpdate(pool, { taskId: task.id, ticket, fields });
   const usage = { tokens: Number(task.tokens ?? 0), cost: Number(task.cost_usd ?? 0) };
-  const executorDeps = createExecutorDeps({ config, pool, env, log });
-  const verifierDeps = { ...createVerifierDeps({ config, pool, task, ticket, env, log }), pollIntervalMs: config.analysisPollMs };
+  const executorDeps = createExecutorDeps({ config, pool, targetRepo, env, log });
+  const verifierDeps = createVerifierDeps({ config, pool, task, ticket, checksFor: targetRepo.checksFor, env, log });
+  const prDeps = createOpenPrDeps({ config, pool, task, ticket, github, log });
+  const prTask = { id: task.id, job_id: task.job_id, ticket, file: task.file };
 
   /**
    * @param {string} kind
@@ -88,17 +91,30 @@ export function createRunTaskDeps({ config, pool, task, github, stopSignal, shou
       pushCommitToBranch({ repoDir: config.targetRepoDir, commit, branch, token: config.github.token }),
     findWorktree: ({ branch, commit }) =>
       ensureWorktreeAt({ repoDir: config.targetRepoDir, branch, commit, token: config.github.token }),
-    verify: ({ issues, branch, commit, worktreeDir }) =>
-      verify({ task: { id: task.id, ticket, file: task.file }, issues, branch, commit, worktreeDir, deps: verifierDeps }),
-    openPr: ({ issues, branch, commit, attempt }) =>
-      openOrReusePr({
-        task: { id: task.id, job_id: task.job_id, ticket, file: task.file },
+    verify: ({ issues, branch, commit, worktreeDir, attempt }) =>
+      verify({
+        task: { id: task.id, ticket, file: task.file },
         issues,
+        commit,
+        worktreeDir,
+        openDraft: async () => {
+          const { pr } = await ensureDraftPr({ task: prTask, issues, branch, commit, attempt, deps: prDeps });
+          return { number: pr.number, branch, base: config.github.baseBranch };
+        },
+        deps: verifierDeps
+      }),
+    openPr: async ({ branch, commit, attempt }) =>
+      completePr({
+        task: prTask,
+        // Read again: the Verifier has marked which ones it saw disappear.
+        issues: await listTaskIssues(pool, task.id),
         branch,
         commit,
         attempt,
-        deps: createOpenPrDeps({ config, pool, task, ticket, github, log })
+        checks: await targetRepo.checksFor(task.file),
+        deps: prDeps
       }),
+    closePrs: (comment) => closeTaskPrs({ taskId: task.id, comment, deps: prDeps }),
     sleep: (ms) => sleepUnlessAborted(ms, stopSignal),
     shouldStop,
     isFenced,

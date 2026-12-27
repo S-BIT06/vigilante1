@@ -1,11 +1,10 @@
 // @ts-check
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { loadConfig } from "../src/shared/config.js";
 import { createExecutorDeps, execute, resultForRun, tirionEnvFrom } from "../src/worker/executor.js";
+import { BLOCKED, CHECKS, fakeTargetRepo } from "./support/fakeTargetRepo.js";
 
 const ISSUES = [{ rule: "S3504", rule_name: "var to let or const", line: 3, message: "Unexpected var." }];
 const TASK = { id: 7, file: "lib/map.js", commit: null, tokens: 100, cost_usd: "0.5" };
@@ -40,9 +39,12 @@ function fakeDeps(overrides = {}) {
     maxDiffLines: 30,
     accessArgs: ["--access", "workspace"],
     tirionEnv: { PATH: "/bin" },
-    testCommandFor: async (file) => {
-      calls.push(["testCommandFor", file]);
-      return "npx mocha test/map.js";
+    refreshRepo: async () => {
+      calls.push(["refreshRepo", null]);
+    },
+    checksFor: async (file) => {
+      calls.push(["checksFor", file]);
+      return CHECKS;
     },
     fencedUpdate: async (args) => {
       calls.push(["fencedUpdate", args.fields]);
@@ -100,13 +102,14 @@ function run(deps, extra = {}) {
 const names = (calls) => calls.map(([name]) => name);
 
 describe("worker/executor execute: the happy path", () => {
-  it("runs worktree, prompt, tirion, guard, commit, record, push in that order and keeps the worktree", async () => {
+  it("runs refresh, worktree, prompt, tirion, guard, commit, record, push in that order and keeps the worktree", async () => {
     const { deps, calls } = fakeDeps();
     const result = await run(deps);
 
     assert.deepEqual(result, { result: "pushed", commit: COMMIT, branch: "fix/task-7-t70", dir: "/repo/.worktrees/task-7-t70" });
     assert.deepEqual(names(calls), [
-      "testCommandFor",
+      "refreshRepo",
+      "checksFor",
       "fencedUpdate", // step fixing
       "prepareWorktree",
       "installSettings",
@@ -149,11 +152,20 @@ describe("worker/executor execute: the happy path", () => {
     assert.deepEqual(byName.push, { dir: "/repo/.worktrees/task-7-t70", branch: "fix/task-7-t70" });
   });
 
-  it("starts from the task's last pushed commit after a takeover", async () => {
+  it("starts from the task's last pushed commit after a takeover, without moving the checkout", async () => {
     const { deps, calls } = fakeDeps();
     await run(deps, { task: { ...TASK, commit: "b".repeat(40) } });
     const prepared = calls.find(([name]) => name === "prepareWorktree");
     assert.equal(prepared?.[1].baseRef, "b".repeat(40));
+    assert.ok(!names(calls).includes("refreshRepo"));
+  });
+
+  it("does not ask Tirion to run npm scripts, which its rules deny, or tests that do not exist", async () => {
+    for (const tests of ["npm test", "cd web && npm run test", null]) {
+      const { deps, calls } = fakeDeps({ checksFor: async () => ({ ...CHECKS, tests }) });
+      await run(deps);
+      assert.equal(calls.find(([name]) => name === "renderFixPrompt")?.[1].testCommand, null, String(tests));
+    }
   });
 
   it("skips the usage update when Tirion reported nothing", async () => {
@@ -166,10 +178,10 @@ describe("worker/executor execute: the happy path", () => {
 });
 
 describe("worker/executor execute: results without a fix", () => {
-  it("skips a file with no tests before touching git", async () => {
-    const { deps, calls } = fakeDeps({ testCommandFor: async () => null });
-    assert.deepEqual(await run(deps), { result: "skipped", reason: "no_tests" });
-    assert.deepEqual(names(calls), []);
+  it("skips a file that nothing can check before making a worktree", async () => {
+    const { deps, calls } = fakeDeps({ checksFor: async () => BLOCKED });
+    assert.deepEqual(await run(deps), { result: "skipped", reason: "no_passing_build" });
+    assert.deepEqual(names(calls), ["refreshRepo"]);
   });
 
   it("maps a SKIP reply to skipped and removes the worktree and prompt", async () => {
@@ -301,9 +313,9 @@ describe("worker/executor execute: fencing, push and errors", () => {
 
 describe("worker/executor helpers", () => {
   it("tirionEnvFrom removes the worker's secrets, keeps the rest and trusts the workspace rules", () => {
-    const env = tirionEnvFrom({ PATH: "/bin", GITHUB_TOKEN: "a", GH_TOKEN: "b", SONAR_TOKEN: "c", DATABASE_URL: "d", GEMINI_API_KEY: "kept" });
+    const env = tirionEnvFrom({ PATH: "/bin", GITHUB_TOKEN: "a", GH_TOKEN: "b", SONAR_TOKEN: "c", DATABASE_URL: "d", ENCRYPTION_MASTER_KEY: "e", GEMINI_API_KEY: "kept" });
     assert.deepEqual(env, { PATH: "/bin", GEMINI_API_KEY: "kept", TIRION_TRUST_WORKSPACE_PERMISSIONS: "1" });
-    for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "SONAR_TOKEN", "DATABASE_URL"]) {
+    for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "SONAR_TOKEN", "DATABASE_URL", "ENCRYPTION_MASTER_KEY"]) {
       assert.ok(!(name in env), `${name} is stripped`);
     }
   });
@@ -331,40 +343,40 @@ describe("worker/executor createExecutorDeps", () => {
     { role: "worker" }
   );
 
-  it("wires config values and the test map, and keeps secrets out of Tirion's environment", async () => {
-    const repoDir = await mkdtemp(path.join(tmpdir(), "executor-deps-"));
-    try {
-      await mkdir(path.join(repoDir, "test"));
-      await writeFile(path.join(repoDir, "test", "map.js"), "");
-      /** @type {any[]} */
-      const queries = [];
-      const pool = {
-        query: async (/** @type {string} */ text, /** @type {any[]} */ values) => {
-          queries.push({ text, values });
-          return { rows: [], rowCount: 1 };
-        }
-      };
-      const deps = createExecutorDeps({
-        config,
-        pool,
-        repoDir,
-        env: { PATH: "/bin", GITHUB_TOKEN: "github-test-token", DATABASE_URL: "x" }
-      });
+  it("wires config values and the checkout, and keeps secrets out of Tirion's environment", async () => {
+    /** @type {any[]} */
+    const queries = [];
+    const pool = {
+      query: async (/** @type {string} */ text, /** @type {any[]} */ values) => {
+        queries.push({ text, values });
+        return { rows: [], rowCount: 1 };
+      }
+    };
+    /** @type {string[]} */
+    const refreshed = [];
+    const targetRepo = {
+      ...fakeTargetRepo(),
+      update: async () => {
+        refreshed.push("update");
+      },
+      install: async () => {
+        refreshed.push("install");
+      }
+    };
+    const connected = { ...config, targetRepoDir: "/work/repo", github: { ...config.github, baseBranch: "develop" } };
+    const deps = createExecutorDeps({ config: connected, pool, targetRepo, env: { PATH: "/bin", GITHUB_TOKEN: "github-test-token", DATABASE_URL: "x" } });
 
-      assert.equal(deps.repoDir, path.resolve(repoDir));
-      assert.equal(deps.baseRef, "origin/main");
-      assert.equal(deps.timeoutSec, 600);
-      assert.equal(deps.maxDiffLines, 30);
-      assert.deepEqual(deps.accessArgs, ["--access", "workspace"]);
-      assert.deepEqual(deps.tirionEnv, { PATH: "/bin", TIRION_TRUST_WORKSPACE_PERMISSIONS: "1" });
-      assert.equal(await deps.testCommandFor("lib/map.js"), "npx mocha test/map.js");
-      assert.equal(await deps.testCommandFor("lib/other.js"), "npx mocha");
-      assert.equal(await deps.testCommandFor("README.md"), null);
-      assert.equal(await deps.fencedUpdate({ taskId: 7, ticket: 70, fields: { step: "fixing" } }), true);
-      assert.match(queries[0].text, /UPDATE tasks SET "step" = \$3/);
-      assert.deepEqual(queries[0].values, [7, 70, "fixing"]);
-    } finally {
-      await rm(repoDir, { recursive: true, force: true });
-    }
+    assert.equal(deps.repoDir, path.resolve("/work/repo"));
+    assert.equal(deps.baseRef, "origin/develop");
+    assert.equal(deps.timeoutSec, 600);
+    assert.equal(deps.maxDiffLines, 30);
+    assert.deepEqual(deps.accessArgs, ["--access", "workspace"]);
+    assert.deepEqual(deps.tirionEnv, { PATH: "/bin", TIRION_TRUST_WORKSPACE_PERMISSIONS: "1" });
+    await deps.refreshRepo();
+    assert.deepEqual(refreshed, ["update", "install"]);
+    assert.equal(await deps.checksFor("lib/map.js"), CHECKS);
+    assert.equal(await deps.fencedUpdate({ taskId: 7, ticket: 70, fields: { step: "fixing" } }), true);
+    assert.match(queries[0].text, /UPDATE tasks SET "step" = \$3/);
+    assert.deepEqual(queries[0].values, [7, 70, "fixing"]);
   });
 });
