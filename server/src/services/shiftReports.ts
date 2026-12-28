@@ -51,18 +51,29 @@ export async function notifyUser(
   if (!(await wantsEmail(db, userId, kind))) return;
   const [user] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   if (!user?.email) return;
-  await sendEmail({
-    to: user.email,
-    subject: `[Vigilante] ${title}`,
-    text: `${body}\n\nOpen Vigilante: ${config.appBaseUrl}/dashboard`,
-    html: `<p>${escapeHtml(body)}</p><p><a href="${config.appBaseUrl}/dashboard">Open Vigilante Dashboard</a></p>`,
-  });
+  try {
+    await sendEmail({
+      to: user.email,
+      subject: `[Vigilante] ${title}`,
+      text: `${body}\n\nOpen Vigilante: ${config.appBaseUrl}/dashboard`,
+      html: `<p>${escapeHtml(body)}</p><p><a href="${config.appBaseUrl}/dashboard">Open Vigilante Dashboard</a></p>`,
+    });
+  } catch (err) {
+    // The notification in the app stands. A mail server that is down must not hold up the end of a shift.
+    console.error('[Mail] Not sent:', err instanceof Error ? err.message : err);
+  }
 }
 
-/** Writes the morning report of an ended shift and tells the user. */
+/** Writes the morning report of an ended shift and tells the user. A shift that has a report is left alone. */
 export async function finishShiftReport(db: VigilanteDb, shiftId: string): Promise<void> {
   const [shift] = await db.select().from(nightShifts).where(eq(nightShifts.id, shiftId)).limit(1);
   if (!shift) return;
+  const [written] = await db
+    .select({ id: morningReports.id })
+    .from(morningReports)
+    .where(eq(morningReports.shiftId, shiftId))
+    .limit(1);
+  if (written) return;
   const [repo] = await db.select().from(repositories).where(eq(repositories.id, shift.repositoryId)).limit(1);
   if (!repo) return;
   const tasks = await db.select().from(shiftTasks).where(eq(shiftTasks.shiftId, shiftId));

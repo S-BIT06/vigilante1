@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, ne } from 'drizzle-orm';
 import {
   changePasswordSchema,
   DEFAULT_SAFE_SONAR_RULES,
@@ -41,6 +41,7 @@ import {
   exchangeGoogleCode,
   fetchGoogleUser,
 } from '../services/google.js';
+import { forgetConnections, ShiftBlocked } from '../services/engineShifts.js';
 
 export function toPublicUser(user: typeof users.$inferSelect): PublicUser {
   return {
@@ -154,21 +155,6 @@ export async function seedDefaultGitHubRepositoryIfEmpty(
   } catch {
     // User can still pick or type a repository manually in Setup / Repositories
   }
-}
-
-function resolveAppOrigin(headers: Record<string, string | string[] | undefined>): string {
-  if (process.env.APP_BASE_URL) {
-    return process.env.APP_BASE_URL.replace(/\/$/, '');
-  }
-  const origin = headers.origin;
-  if (typeof origin === 'string' && origin.startsWith('http')) {
-    return origin.replace(/\/$/, '');
-  }
-  const host = headers.host;
-  if (typeof host === 'string' && host.length > 0) {
-    return `http://${host}`;
-  }
-  return config.appBaseUrl;
 }
 
 function wantsJsonError(request: { headers: Record<string, string | string[] | undefined> }): boolean {
@@ -293,7 +279,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: VigilanteDb) {
         createdAt: now,
       });
 
-      const verifyUrl = `${resolveAppOrigin(request.headers)}/verify-email?token=${rawVerifyToken}`;
+      const verifyUrl = `${config.appBaseUrl}/verify-email?token=${rawVerifyToken}`;
       await sendEmail({
         to: email,
         subject: 'Verify your Vigilante account',
@@ -366,8 +352,9 @@ export function registerAuthRoutes(app: FastifyInstance, db: VigilanteDb) {
         .limit(1);
       const user = rows[0];
 
-      // Always verify against a dummy hash if missing to avoid timing enumeration
       if (!user || !user.passwordHash) {
+        // As slow as a wrong password, so the time to answer does not tell which emails have an account
+        await hashPassword(password);
         return reply.status(401).send({ error: 'Invalid email or password.' });
       }
 
@@ -458,6 +445,25 @@ export function registerAuthRoutes(app: FastifyInstance, db: VigilanteDb) {
           .where(and(eq(users.githubUserId, ghIdStr), isNull(users.deletedAt)))
           .limit(1);
         targetUser = byGh[0];
+      }
+
+      // An account is never taken over because of a matching email: its owner signs in and links GitHub in Settings
+      const [taken] = targetUser
+        ? await db
+            .select({ id: users.id })
+            .from(users)
+            .where(and(eq(users.githubUserId, ghIdStr), ne(users.id, targetUser.id)))
+            .limit(1)
+        : ghUser.email
+          ? await db
+              .select({ id: users.id })
+              .from(users)
+              .where(eq(users.email, ghUser.email.toLowerCase()))
+              .limit(1)
+          : [];
+      if (taken) {
+        const error = targetUser ? 'github_already_linked' : 'github_email_in_use';
+        return reply.redirect(`${config.appBaseUrl}/login?error=${error}`);
       }
 
       if (!targetUser) {
@@ -708,7 +714,7 @@ export function registerAuthRoutes(app: FastifyInstance, db: VigilanteDb) {
         createdAt: now.toISOString(),
       });
 
-      const resetUrl = `${resolveAppOrigin(request.headers)}/reset-password?token=${rawReset}`;
+      const resetUrl = `${config.appBaseUrl}/reset-password?token=${rawReset}`;
       await sendEmail({
         to: email,
         subject: 'Reset your Vigilante password',
@@ -791,11 +797,28 @@ export function registerAuthRoutes(app: FastifyInstance, db: VigilanteDb) {
       .update(users)
       .set({ passwordHash: newHash })
       .where(eq(users.id, user.id));
+    // Whoever knew the old password is signed out; this session stays
+    await db
+      .update(sessions)
+      .set({ revokedAt: new Date().toISOString() })
+      .where(
+        and(
+          eq(sessions.userId, user.id),
+          ne(sessions.id, request.auth!.sessionId),
+          isNull(sessions.revokedAt),
+        ),
+      );
 
     return reply.send({ ok: true });
   });
 
   app.delete('/api/auth/account', { preHandler: [requireAuth] }, async (request, reply) => {
+    try {
+      await forgetConnections(db, request.auth!.userId);
+    } catch (err) {
+      if (!(err instanceof ShiftBlocked)) throw err;
+      return reply.status(err.status).send({ error: err.message });
+    }
     await db.delete(users).where(eq(users.id, request.auth!.userId));
     clearAuthCookies(reply);
     return reply.send({ ok: true });

@@ -47,6 +47,7 @@ import pg from "pg";
  * @property {"pending"|"submitted"|"running"|"stopped"|"finished"} status
  * @property {string|null} stop_reason
  * @property {Date} created_at
+ * @property {boolean} [window_over] Only from getJob: the window has ended, by the database's clock.
  */
 
 /**
@@ -325,7 +326,7 @@ export async function insertTasks(pool, jobId, tasksWithIssues) {
  * @returns {Promise<JobRow|null>}
  */
 export async function getJob(pool, jobId) {
-  const { rows } = await pool.query("SELECT * FROM jobs WHERE id = $1", [jobId]);
+  const { rows } = await pool.query("SELECT *, window_end <= now() AS window_over FROM jobs WHERE id = $1", [jobId]);
   return rows[0] ?? null;
 }
 

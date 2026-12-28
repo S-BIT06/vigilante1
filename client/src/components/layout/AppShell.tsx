@@ -83,7 +83,12 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
       'Permanently delete your Vigilante account and all repositories, keys, shifts, and reports?',
     );
     if (!confirmed) return;
-    await apiRequest('/api/auth/account', { method: 'DELETE' });
+    try {
+      await apiRequest('/api/auth/account', { method: 'DELETE' });
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : 'The account could not be deleted.');
+      return;
+    }
     await refreshSession();
     navigate('/');
   };
