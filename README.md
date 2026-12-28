@@ -83,7 +83,7 @@ The app starts this way, but shifts need PostgreSQL and a running engine. Follow
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Start the client and server |
+| `npm run dev` | Start the client and server, and keep them up to date with your changes |
 | `npm run build` | Build everything |
 | `npm run typecheck` | Check the types |
 | `npm test` | Run the client and server tests. Run `npm run build` first. The tests of whole shifts also need `npm ci` in `engine/` and `DATABASE_URL`, and are skipped without them |
