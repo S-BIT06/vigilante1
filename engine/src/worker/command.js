@@ -15,6 +15,9 @@ import { redact } from "../shared/redact.js";
  * @property {string} output The end of stdout and stderr, in the order they came.
  */
 
+/** Builds, tests and scans can use every CPU. At a low priority they leave room for PostgreSQL and the control process beside them. */
+const NICE = "/usr/bin/nice";
+const LOW_PRIORITY = "10";
 const KILL_GRACE_MS = 5000;
 const OUTPUT_KEEP_CHARS = 200_000;
 const ENV_NAMES = ["PATH", "HOME", "LANG", "TZ"];
@@ -66,7 +69,7 @@ export function runCommand({ command, cwd, env, timeoutMs, killGraceMs = KILL_GR
     let settled = false;
     /** @type {NodeJS.Timeout|undefined} */
     let killTimer;
-    const child = spawn("/bin/sh", ["-c", command], { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(NICE, ["-n", LOW_PRIORITY, "/bin/sh", "-c", command], { cwd, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 
     /** @param {NodeJS.Signals} signal */
     function signalGroup(signal) {

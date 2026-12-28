@@ -473,3 +473,11 @@ describe("shared/db", { skip }, () => {
     });
   });
 });
+
+describe("shared/db createPool", () => {
+  it("survives an idle connection that breaks", async () => {
+    const pool = createPool("postgres://nobody@127.0.0.1:1/none");
+    assert.doesNotThrow(() => pool.emit("error", new Error("Connection terminated unexpectedly"), /** @type {any} */ (null)));
+    await pool.end();
+  });
+});

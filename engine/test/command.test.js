@@ -1,6 +1,7 @@
 // @ts-check
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import os from "node:os";
 import { tmpdir } from "node:os";
 import { failureLines, installEnv, runCommand, strippedEnv } from "../src/worker/command.js";
 
@@ -41,6 +42,11 @@ describe("worker/command runCommand", () => {
     const result = await runCommand({ command: "trap '' TERM; sleep 30 & wait", cwd: tmpdir(), env, timeoutMs: 200, killGraceMs: 200 });
     assert.equal(result.timedOut, true);
     assert.ok(Date.now() - started < 10_000);
+  });
+
+  it("runs at a low priority, so the database and the control process keep working beside it", async () => {
+    const run = await runCommand({ command: `"${process.execPath}" -p "os.getPriority()"`, cwd: process.cwd(), env: { PATH: process.env.PATH }, timeoutMs: 20_000 });
+    assert.equal(Number(run.output), Math.min(os.getPriority() + 10, 19));
   });
 
   it("reports a folder that does not exist as a failed run", async () => {
