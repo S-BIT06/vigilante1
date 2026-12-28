@@ -26,6 +26,10 @@ export function formatOAuthErrorMessage(code: string | null): string | null {
     case 'github_state_invalid':
     case 'google_state_invalid':
       return 'OAuth security state expired or was already used. Please try signing in again.';
+    case 'github_email_in_use':
+      return 'An account with this email already exists. Sign in to it, then connect GitHub in Settings.';
+    case 'github_already_linked':
+      return 'This GitHub account is already connected to another Vigilante account.';
     case 'github_oauth_failed':
       return 'GitHub sign-in could not be completed. Check your client credentials and callback URL.';
     case 'google_oauth_failed':

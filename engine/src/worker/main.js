@@ -14,7 +14,7 @@ import {
   jobSpend,
   markCrashLoop,
   recordEvent,
-  setJobStatus,
+  stopJob,
   upsertWorker
 } from "../shared/db.js";
 import { loadJobConfig } from "../shared/connections.js";
@@ -44,6 +44,8 @@ import { pruneStaleWorktrees } from "./worktree.js";
 export const STOP_GRACE_MS = 60_000;
 /** An idle worker still writes a log line this often, as proof for the long run's log. */
 export const LOG_HEARTBEAT_MS = 5 * 60_000;
+/** After this many failed passes in a row the process ends, and the supervisor starts a fresh one. */
+export const MAX_FAILED_PASSES = 5;
 
 /**
  * @typedef {{ info: (msg: string, fields?: Record<string, any>) => void, warn: (msg: string, fields?: Record<string, any>) => void, error: (msg: string, fields?: Record<string, any>) => void }} Log
@@ -56,7 +58,7 @@ export const LOG_HEARTBEAT_MS = 5 * 60_000;
  * @property {Log} log
  * @property {() => Promise<import("../shared/db.js").JobRow|null>} getJob
  * @property {() => Promise<number>} jobSpend
- * @property {(reason: string) => Promise<unknown>} stopJob
+ * @property {(reason: string) => Promise<unknown>} stopJob A falsy answer means that someone else had stopped it already.
  * @property {() => Promise<import("../shared/db.js").TaskRow|null>} claimTask
  * @property {(task: import("../shared/db.js").TaskRow) => Promise<boolean>} markCrashLoop
  * @property {(kind: string, detail: Record<string, any>, task?: Pick<import("../shared/db.js").TaskRow, "id"|"ticket">) => Promise<void>} recordEvent
@@ -66,7 +68,8 @@ export const LOG_HEARTBEAT_MS = 5 * 60_000;
  */
 
 /**
- * Why the worker must stop taking work, or null to go on. Reaching the budget stops the job.
+ * Why the worker must stop taking work, or null to go on. The control process stops a job at its
+ * limits too; the worker checks for itself, so they also hold while control is down.
  * @param {LoopDeps} deps
  * @returns {Promise<string|null>}
  */
@@ -74,10 +77,20 @@ export async function jobStopReason(deps) {
   const job = await deps.getJob();
   if (!job) return "job_missing";
   if (job.status === "stopped" || job.status === "finished") return `job_${job.status}`;
+  if (job.window_over) return stopAtLimit(deps, "window_end", { windowEnd: job.window_end.toISOString() });
   if (Number(job.budget_usd) > (await deps.jobSpend())) return null;
-  await deps.stopJob("budget");
-  await deps.recordEvent("job_stopped", { reason: "budget", budgetUsd: job.budget_usd });
-  return "budget";
+  return stopAtLimit(deps, "budget", { budgetUsd: job.budget_usd });
+}
+
+/**
+ * @param {LoopDeps} deps
+ * @param {"window_end"|"budget"} reason
+ * @param {Record<string, any>} detail
+ * @returns {Promise<string>} The reason.
+ */
+async function stopAtLimit(deps, reason, detail) {
+  if (await deps.stopJob(reason)) await deps.recordEvent("job_stopped", { reason, ...detail });
+  return reason;
 }
 
 /**
@@ -127,17 +140,29 @@ async function handleClaim(deps, task) {
 
 /**
  * Claims and runs tasks until the job ends, the budget is reached, or the worker is told to stop.
+ * One failed pass (GitHub or the database did not answer) is tried again after a pause.
  * @param {LoopDeps} deps
- * @returns {Promise<string>} Why the loop ended: "sigterm", "budget", "job_stopped", "job_finished" or "job_missing".
+ * @returns {Promise<string>} Why the loop ended: "sigterm", "window_end", "budget", "job_stopped", "job_finished" or "job_missing".
  */
 export async function runWorkerLoop(deps) {
+  let failures = 0;
   while (!deps.stopSignal.aborted) {
-    const reason = await jobStopReason(deps);
-    if (reason) return reason;
-    const task = await deps.claimTask();
-    if (task) {
-      await handleClaim(deps, task);
-    } else {
+    try {
+      const reason = await jobStopReason(deps);
+      if (reason) return reason;
+      const task = await deps.claimTask();
+      if (task) {
+        await handleClaim(deps, task);
+      } else {
+        await deps.sleep(deps.config.idleSleepMs);
+      }
+      failures = 0;
+    } catch (error) {
+      // A stop also reaches the commands this worker started, so a command that dies now is part of stopping.
+      if (deps.stopSignal.aborted) break;
+      failures += 1;
+      if (failures >= MAX_FAILED_PASSES) throw error;
+      deps.log.warn("could not look for work; will try again", { failures, err: error });
       await deps.sleep(deps.config.idleSleepMs);
     }
   }
@@ -261,7 +286,7 @@ export async function runWorker({ config, pool, logger, stopSignal }) {
       activity,
       getJob: () => getJob(pool, jobId),
       jobSpend: () => jobSpend(pool, jobId),
-      stopJob: (reason) => setJobStatus(pool, jobId, "stopped", reason),
+      stopJob: (reason) => stopJob(pool, jobId, reason),
       claimTask: async () => claimTask(pool, { jobId, workerId: config.workerId, leaseSeconds: config.leaseSeconds, startedOnly: await limit.isFull() }),
       markCrashLoop: (task) => markCrashLoop(pool, task),
       recordEvent: (kind, detail, task) =>

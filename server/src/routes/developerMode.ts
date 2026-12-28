@@ -149,6 +149,9 @@ export function registerDeveloperModeRoutes(app: FastifyInstance, db: VigilanteD
 
       let apiKey = parsed.data.apiKey?.trim() || '';
       if (!apiKey && body.slot) {
+        if (!DEV_SLOTS.includes(body.slot)) {
+          return reply.status(400).send({ error: 'Invalid model slot.' });
+        }
         const existing = await db
           .select()
           .from(encryptedCredentials)

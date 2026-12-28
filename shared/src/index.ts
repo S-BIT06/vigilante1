@@ -109,6 +109,15 @@ export const changePasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
+export const updatePreferencesSchema = z.object({
+  emailNightFinished: z.boolean().optional(),
+  emailNeedsYou: z.boolean().optional(),
+  emailBudgetReached: z.boolean().optional(),
+  // Empty means: leave it as it is
+  displayName: z.string().trim().max(60).optional(),
+  defaultGithubOwner: z.string().trim().max(100).optional(),
+});
+
 export const createRepositorySchema = z.object({
   githubOwner: z.string().trim().min(1).max(100),
   githubName: z.string().trim().min(1).max(100),
