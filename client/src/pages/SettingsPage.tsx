@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, CalendarClock, KeyRound, Lock, Shield, Sparkles } from 'lucide-react';
+import { Bell, KeyRound, Lock, Shield, Sparkles } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { OwlPasswordMeter } from '../components/brand/OwlPasswordMeter';
@@ -11,9 +11,6 @@ interface PreferencesRecord {
   emailNightFinished: boolean;
   emailNeedsYou: boolean;
   emailBudgetReached: boolean;
-  scheduleEnabled: boolean;
-  scheduleCron: string;
-  scheduleWindowMinutes: number;
 }
 
 export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayTour }) => {
@@ -64,7 +61,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
         }),
       });
       await refreshSession();
-      setNotice('Profile, notifications, and recurring schedule saved.');
+      setNotice('Profile and notifications saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save preferences.');
     }
@@ -129,8 +126,28 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
   };
 
   const handleRevokeIntegration = async (kind: 'github' | 'sonarqube' | 'llm') => {
-    await apiRequest(`/api/integrations/${kind}`, { method: 'DELETE' });
-    setNotice(`Revoked ${kind} credentials.`);
+    setNotice(null);
+    setError(null);
+    try {
+      await apiRequest(`/api/integrations/${kind}`, { method: 'DELETE' });
+      setNotice(`Revoked ${kind} credentials.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The key could not be removed.');
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!window.confirm('Delete your Vigilante account and permanently erase all data?')) return;
+    setNotice(null);
+    setError(null);
+    try {
+      await apiRequest('/api/auth/account', { method: 'DELETE' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The account could not be deleted.');
+      return;
+    }
+    await refreshSession();
+    navigate('/');
   };
 
   return (
@@ -231,42 +248,6 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                     />
                     Budget reached
                   </label>
-                </div>
-              </div>
-
-              <div className="border-t border-[#22201C] pt-5">
-                <div className="flex items-center gap-2 text-[#D4A24C]">
-                  <CalendarClock className="h-4 w-4" />
-                  <h2 className="font-heading text-sm font-semibold uppercase tracking-wider text-[#F5F2EB]">
-                    Recurring Night Schedule
-                  </h2>
-                </div>
-                <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                  <label className="flex items-center gap-2 border border-[#22201C] bg-[#09090B] p-3 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={prefs.scheduleEnabled}
-                      onChange={(e) => setPrefs({ ...prefs, scheduleEnabled: e.target.checked })}
-                      className="accent-[#D4A24C]"
-                    />
-                    Enable recurring nights
-                  </label>
-                  <input
-                    type="text"
-                    aria-label="Schedule cron expression"
-                    value={prefs.scheduleCron}
-                    onChange={(e) => setPrefs({ ...prefs, scheduleCron: e.target.value })}
-                    className="font-mono-tabular border border-[#22201C] bg-[#09090B] px-3 py-2 text-xs text-[#F5F2EB]"
-                  />
-                  <input
-                    type="number"
-                    aria-label="Schedule window minutes"
-                    value={prefs.scheduleWindowMinutes}
-                    onChange={(e) =>
-                      setPrefs({ ...prefs, scheduleWindowMinutes: Number(e.target.value) })
-                    }
-                    className="font-mono-tabular border border-[#22201C] bg-[#09090B] px-3 py-2 text-xs text-[#F5F2EB]"
-                  />
                 </div>
               </div>
 
@@ -460,17 +441,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    if (
-                      window.confirm(
-                        'Delete your Vigilante account and permanently erase all data?',
-                      )
-                    ) {
-                      await apiRequest('/api/auth/account', { method: 'DELETE' });
-                      await refreshSession();
-                      navigate('/');
-                    }
-                  }}
+                  onClick={handleDeleteAccount}
                   className="border border-[#E05A5A] bg-[#E05A5A]/15 px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#E05A5A]"
                 >
                   Delete account &amp; data

@@ -21,6 +21,11 @@ declare module 'fastify' {
   }
 }
 
+/** Through a private tunnel the app is opened as http://localhost, where some browsers drop a "secure" cookie. */
+export function cookiesNeedHttps(): boolean {
+  return config.appBaseUrl.startsWith('https:');
+}
+
 export function setAuthCookies(
   reply: FastifyReply,
   rawSessionToken: string,
@@ -31,14 +36,14 @@ export function setAuthCookies(
   reply.setCookie(SESSION_COOKIE_NAME, rawSessionToken, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.isProd,
+    secure: cookiesNeedHttps(),
     path: '/',
     maxAge,
   });
   reply.setCookie(CSRF_COOKIE_NAME, csrfToken, {
     httpOnly: false,
     sameSite: 'lax',
-    secure: config.isProd,
+    secure: cookiesNeedHttps(),
     path: '/',
     maxAge,
   });

@@ -11,6 +11,8 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProd: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT || 3001),
+  /** Only this machine can open the app, unless HOST says otherwise. */
+  host: process.env.HOST || '127.0.0.1',
   appBaseUrl: (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/$/, ''),
   apiBaseUrl: (process.env.API_BASE_URL || 'http://localhost:3001').replace(/\/$/, ''),
   databasePath: process.env.DATABASE_PATH || path.resolve(process.cwd(), 'data/vigilante.db'),

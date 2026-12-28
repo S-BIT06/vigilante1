@@ -1,0 +1,24 @@
+# The web app. It listens on 127.0.0.1 only: open it through an SSH tunnel (scripts/tunnel-vps.ps1).
+# Shifts do not need it: stopping or updating the app never touches a running shift.
+[Unit]
+Description=Vigilante app (web pages and API)
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=vigilante
+Group=vigilante
+WorkingDirectory=/opt/vigilante-app/server
+EnvironmentFile=/opt/vigilante-app/.env
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=20
+StandardOutput=append:/opt/vigilante/runs/systemd-vigilante-app.log
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target

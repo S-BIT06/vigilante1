@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../src/shared/config.js";
-import { installStopHandler, jobStopReason, main, runWorkerLoop, startLogHeartbeat, startWorker } from "../src/worker/main.js";
+import { installStopHandler, jobStopReason, main, MAX_FAILED_PASSES, runWorkerLoop, startLogHeartbeat, startWorker } from "../src/worker/main.js";
 import { checkTirionStatus } from "../src/worker/tirion.js";
 import { sleepUnlessAborted, waitFor } from "../src/shared/time.js";
 
@@ -122,6 +122,51 @@ describe("worker/main: the claim loop", () => {
     await runWorkerLoop(t.deps);
     assert.ok(t.lines.some(([level, msg]) => level === "error" && msg === "task failed"));
     assert.deepEqual(t.record.filter(([kind]) => kind === "sleep"), [["sleep", 1000]]);
+  });
+
+  it("tries again after a pause when GitHub or the database did not answer", async () => {
+    const t = loopDeps({ tasks: [task(1)] });
+    const claim = t.deps.claimTask;
+    let calls = 0;
+    t.deps.claimTask = async () => {
+      calls += 1;
+      if (calls <= 2) throw new Error("gh: connection refused");
+      return claim();
+    };
+    t.deps.sleep = async () => void (calls > 2 && t.stop.abort());
+    assert.equal(await runWorkerLoop(t.deps), "sigterm");
+    assert.deepEqual(t.record.filter(([kind]) => kind === "processTask"), [["processTask", "7"]]);
+    assert.deepEqual(t.lines.filter(([level]) => level === "warn").map(([, , fields]) => fields.failures), [1, 2]);
+  });
+
+  it("gives up after several failed passes in a row, so the supervisor starts a fresh process", async () => {
+    const t = loopDeps();
+    t.deps.claimTask = async () => {
+      throw new Error("still down");
+    };
+    t.deps.sleep = async () => {};
+    await assert.rejects(runWorkerLoop(t.deps), /still down/);
+    assert.equal(t.lines.length, MAX_FAILED_PASSES - 1);
+  });
+
+  it("ends cleanly when the stop also ended a command it was waiting for", async () => {
+    const t = loopDeps();
+    t.deps.claimTask = async () => {
+      t.stop.abort();
+      throw new Error("gh was ended by SIGTERM");
+    };
+    assert.equal(await runWorkerLoop(t.deps), "sigterm");
+    assert.deepEqual(t.lines, []);
+  });
+
+  it("stops the job at the end of its window, also when the control process is down", async () => {
+    const window_end = new Date("2026-12-28T01:30:00Z");
+    const t = loopDeps({ tasks: [task(1)], job: { status: "running", budget_usd: "10.00", window_over: true, window_end } });
+    assert.equal(await runWorkerLoop(t.deps), "window_end");
+    assert.deepEqual(t.record, [
+      ["stopJob", "window_end"],
+      ["event", { kind: "job_stopped", detail: { reason: "window_end", windowEnd: window_end.toISOString() }, task: undefined }]
+    ]);
   });
 
   it("exits at once when the job is stopped or finished, without claiming", async () => {

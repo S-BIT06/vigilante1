@@ -37,12 +37,12 @@ export async function sendEmail(msg: {
     return;
   }
 
-  // Dev/test local delivery capture (secrets are never passed to email bodies)
   devEmailOutbox.push({
     ...msg,
     sentAt: new Date().toISOString(),
   });
-  if (config.nodeEnv === 'development') {
-    console.info(`[DEV MAIL] To: ${msg.to} | Subject: ${msg.subject}\n${msg.text}`);
+  // Without a mail server the log is the only place to find a verification or reset link
+  if (config.nodeEnv !== 'test') {
+    console.info(`[MAIL NOT SENT, NO SMTP_HOST] To: ${msg.to} | Subject: ${msg.subject}\n${msg.text}`);
   }
 }

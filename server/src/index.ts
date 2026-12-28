@@ -10,7 +10,7 @@ async function main() {
   await mirror.closeLocalShifts();
   mirror.start();
 
-  await app.listen({ port: config.port, host: '0.0.0.0' });
+  await app.listen({ port: config.port, host: config.host });
   console.info(`Vigilante server listening on http://localhost:${config.port}`);
 }
 

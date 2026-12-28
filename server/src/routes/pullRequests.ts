@@ -71,12 +71,19 @@ export function registerPullRequestRoutes(app: FastifyInstance, db: VigilanteDb)
       return reply.status(400).send({ error: 'GitHub credentials missing.' });
     }
 
-    const nextStatus = await fetchGitHubPullRequestStatus(
-      decryptSecret(ghCred[0]),
-      repo.githubOwner,
-      repo.githubName,
-      pr.githubPrNumber,
-    );
+    let nextStatus: Awaited<ReturnType<typeof fetchGitHubPullRequestStatus>>;
+    try {
+      nextStatus = await fetchGitHubPullRequestStatus(
+        decryptSecret(ghCred[0]),
+        repo.githubOwner,
+        repo.githubName,
+        pr.githubPrNumber,
+      );
+    } catch (err) {
+      return reply.status(502).send({
+        error: err instanceof Error ? err.message : 'GitHub cannot be reached.',
+      });
+    }
 
     if (pr.status !== 'rejected') {
       await db
