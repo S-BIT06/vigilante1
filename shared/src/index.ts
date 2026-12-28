@@ -31,7 +31,10 @@ export type PullRequestStatus = (typeof PR_STATUS_VALUES)[number];
 export const PASSWORD_LEVEL_VALUES = ['empty', 'weak', 'not_bad', 'strong'] as const;
 export type PasswordLevel = (typeof PASSWORD_LEVEL_VALUES)[number];
 
-/** The rules Vigilante fixes unless a repository says otherwise. The server's list is engine/config/rules.json; a test keeps the two equal. */
+/**
+ * The rules Vigilante fixes unless a repository says otherwise. The server's list is engine/config/rules.json; a test keeps the two equal.
+ * S7737 (objects as default parameter values) is left out: its usual fix changes what a caller gets that passes only some of the options.
+ */
 export const SAFE_SONAR_RULES = [
   { key: 'S1128', name: 'Remove unused imports' },
   { key: 'S1481', name: 'Remove unused local variables' },
@@ -41,7 +44,6 @@ export const SAFE_SONAR_RULES = [
   { key: 'S4325', name: 'Remove needless type assertions' },
   { key: 'S6557', name: 'Use startsWith and endsWith' },
   { key: 'S6582', name: 'Use optional chaining' },
-  { key: 'S7737', name: 'Avoid objects as default parameter values' },
   { key: 'S7773', name: 'Use Number methods instead of globals' },
 ] as const;
 

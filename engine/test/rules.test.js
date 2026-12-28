@@ -60,9 +60,9 @@ describe("control/rules loadRules", () => {
 });
 
 describe("control/rules rulesForJob", () => {
-  it("ships ten default rules, and fixes files without tests", async () => {
+  it("ships nine default rules, and fixes files without tests", async () => {
     const rules = await loadRules();
-    assert.equal(rules.allow.length, 10);
+    assert.equal(rules.allow.length, 9);
     assert.equal(rules.allowUntested, true);
     assert.deepEqual(rules.allow.filter((rule) => rules.deny.includes(rule)), []);
   });

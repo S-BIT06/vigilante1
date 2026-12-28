@@ -7,6 +7,7 @@ Issues:
 Rules:
 - Change only {file_path}. Do not edit other files.
 - Make the smallest change that fixes these issues.
+- Keep the behaviour exactly the same for every caller, also where no test looks.
 - Do not refactor, rename or reformat anything else.
 - Do not explore the rest of the repository.
 - {test_rule}
