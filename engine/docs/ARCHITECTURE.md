@@ -18,6 +18,8 @@ Where this section and the rest of the document differ, this section is right.
 - **Pull requests stay drafts**, one per file, at most 10 open per repository. The next plan skips files with an open pull request and issues whose pull request a person closed.
 - **Rules:** ten defaults in `config/rules.json`, replaced per shift by the list picked in the app. The denylist always applies.
 - **`npm run workers`** starts a worker for every running job, so nothing on the server changes when a shift starts.
+- **The limits do not depend on control.** A worker stops its job itself at the end time and at the budget, also when control is down.
+- **Installation:** `deploy/vps/` installs and updates the engine and the web app, from this repository. The checks run on GitHub from `.github/workflows/ci.yml` in the repository's root.
 
 ---
 
@@ -282,7 +284,7 @@ config/rules.json  scripts/  deploy/{systemd,vps}/  runs/  docs/
 config/tirion-worker-settings.toml  docker-compose.yml  sonar-project.properties  .github/workflows/
 ```
 
-## 21. Known limits (stated in the README)
+## 21. Known limits
 - The control server and database are a single point of failure. Workers pause; nothing is lost.
 - Execution is at-least-once. Fenced writes and PR lookup by label prevent duplicate outcomes.
 - "Verified fixed" means SonarQube no longer reports the issue on the fix branch. The count on `main` only drops after humans merge.
