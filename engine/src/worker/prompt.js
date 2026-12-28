@@ -59,7 +59,7 @@ function formatIssue(issue) {
  */
 export function repairSection(previousError, secrets = []) {
   const firstLines = previousError.split(/\r?\n/).slice(0, PREVIOUS_ERROR_MAX_LINES).join("\n");
-  return `Your previous fix failed:\n${redact(firstLines, secrets)}\nFix it with the smallest change.\n`;
+  return `Your previous fix failed:\n${redact(firstLines, secrets)}\nFix it with the smallest change, and keep the issues above fixed: do not undo your fix.\nIf your change did not cause this failure, change nothing and reply SKIP: <reason>\n`;
 }
 
 /**
