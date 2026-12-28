@@ -19,7 +19,8 @@ import { linkNodeModules } from "./worktree.js";
  * the scanner reads the Git history itself and does not understand linked worktrees.
  */
 
-export const SCAN_TIMEOUT_MS = 15 * 60_000;
+/** A small server that has to use swap can need more than half an hour for a whole repository. */
+export const SCAN_TIMEOUT_MS = 45 * 60_000;
 export const REPORT_TIMEOUT_MS = 15 * 60_000;
 const AUTOMATIC_ANALYSIS = /automatic analysis is enabled/i;
 const SCANNER_BIN = path.join(path.dirname(createRequire(import.meta.url).resolve("@sonar/scan/package.json")), "bin", "sonar-scanner.js");
