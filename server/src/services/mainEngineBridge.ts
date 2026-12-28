@@ -21,6 +21,10 @@ export interface MainEngineStatus {
     budgetUsd: number;
     stopReason: string | null;
     createdAt: string;
+    tasksTotal: number;
+    tasksDone: number;
+    /** Finished fixes that wait for a review as a pull request. */
+    pullRequests: number;
   } | null;
   workers: Array<{
     id: string;
@@ -136,6 +140,22 @@ export async function loadEngineModule<T>(file: string): Promise<T> {
   return (await import(pathToFileURL(path.join(dir, file)).href)) as T;
 }
 
+/** Whether any shift is running on the server, also one that was started from its command line. */
+export async function engineIsRunning(): Promise<boolean> {
+  const pool = enginePool();
+  if (!pool) return false;
+  const asked = pool
+    .query<{ running: boolean }>(`SELECT EXISTS (SELECT 1 FROM jobs WHERE status = 'running') AS running`)
+    .then(({ rows }) => Boolean(rows[0]?.running))
+    .catch(() => false);
+  // Every page asks for this, so a server that does not answer must not hold the pages up.
+  let timer: NodeJS.Timeout | undefined;
+  const gaveUp = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), 1000);
+  });
+  return Promise.race([asked, gaveUp]).finally(() => clearTimeout(timer));
+}
+
 /** Checks connectivity and state of the origin/main PostgreSQL + Omega + Tirion engine. */
 export async function getMainEngineStatus(): Promise<MainEngineStatus> {
   const resolved = resolveMainEngineDir();
@@ -204,11 +224,17 @@ export async function getMainEngineStatus(): Promise<MainEngineStatus> {
       budget_usd: string | number;
       stop_reason: string | null;
       created_at: string;
+      tasks_total: number;
+      tasks_done: number;
+      pull_requests: number;
     }>(
-      `SELECT id::text, repo, status, window_start::text, window_end::text, budget_usd, stop_reason, created_at::text
-       FROM jobs
-       ORDER BY id DESC
-       LIMIT 1`,
+      `SELECT j.id::text, j.repo, j.status, j.window_start::text, j.window_end::text, j.budget_usd, j.stop_reason, j.created_at::text,
+              count(t.id)::int AS tasks_total,
+              (count(t.id) FILTER (WHERE t.status = 'done'))::int AS tasks_done,
+              (count(t.id) FILTER (WHERE t.status = 'done' AND t.pr_url IS NOT NULL))::int AS pull_requests
+       FROM (SELECT * FROM jobs ORDER BY id DESC LIMIT 1) j
+       LEFT JOIN tasks t ON t.job_id = j.id
+       GROUP BY j.id, j.repo, j.status, j.window_start, j.window_end, j.budget_usd, j.stop_reason, j.created_at`,
     );
 
     const latestJob = jobRes.rows[0];
@@ -222,6 +248,9 @@ export async function getMainEngineStatus(): Promise<MainEngineStatus> {
         budgetUsd: Number(latestJob.budget_usd),
         stopReason: latestJob.stop_reason,
         createdAt: latestJob.created_at,
+        tasksTotal: latestJob.tasks_total,
+        tasksDone: latestJob.tasks_done,
+        pullRequests: latestJob.pull_requests,
       };
     }
 

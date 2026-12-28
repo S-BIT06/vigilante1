@@ -42,6 +42,7 @@ import {
   fetchGoogleUser,
 } from '../services/google.js';
 import { forgetConnections, ShiftBlocked } from '../services/engineShifts.js';
+import { engineIsRunning } from '../services/mainEngineBridge.js';
 
 export function toPublicUser(user: typeof users.$inferSelect): PublicUser {
   return {
@@ -111,7 +112,7 @@ export async function computeGlobalStatus(
   if (userShifts[0]?.status === 'paused') {
     return 'paused';
   }
-  return 'idle';
+  return (await engineIsRunning()) ? 'running' : 'idle';
 }
 
 export async function seedDefaultGitHubRepositoryIfEmpty(

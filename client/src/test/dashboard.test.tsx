@@ -87,6 +87,11 @@ describe('Developer Dashboard Unified Constellation UI', () => {
               repo: 'S-BIT06/sharik_lyla_test_case',
               status: 'running',
               budgetUsd: 5.0,
+              windowStart: new Date(Date.now() - 15 * 60_000).toISOString(),
+              windowEnd: new Date(Date.now() + 45 * 60_000).toISOString(),
+              tasksTotal: 4,
+              tasksDone: 1,
+              pullRequests: 1,
             },
             workers: [{ id: 'azure-worker-1', tirionOk: true, host: '130.33.115.183' }],
             recentTasks: [{ id: 't1', file: 'src/index.ts', status: 'done' }],
@@ -107,6 +112,16 @@ describe('Developer Dashboard Unified Constellation UI', () => {
       }
       return Promise.resolve({});
     });
+  });
+
+  it('shows the time and tasks of a shift that was not started from the app', async () => {
+    render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>,
+    );
+    expect((await screen.findAllByText('25%')).length).toBeGreaterThan(0);
+    expect(screen.getByText('1 / 4')).toBeInTheDocument();
   });
 
   it('renders merged Constellation with outer satellite branches, removes requested clutter panels, and updates Inspector on selection', async () => {

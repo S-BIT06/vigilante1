@@ -156,6 +156,20 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
   const addEvent = (jobId: string, taskId: string | null, kind: string, detail: object = {}) =>
     engine.pool.query(`INSERT INTO events (job_id, task_id, worker, kind, detail) VALUES ($1, $2, 'vps', $3, $4)`, [jobId, taskId, kind, detail]);
 
+  it("shows a shift that was started from the server's command line", async () => {
+    expect((await call('GET', '/api/auth/me')).body.globalStatus).toBe('idle');
+    const { rows } = await engine.pool.query(
+      `INSERT INTO jobs (repo, window_start, window_end, budget_usd, status)
+       VALUES ('me/other', now(), now() + interval '1 hour', 2, 'running') RETURNING id::text`,
+    );
+    await addTask(rows[0].id, 'src/a.js', { status: 'done', pr_url: 'https://github.com/me/other/pull/1' });
+    await addTask(rows[0].id, 'src/b.js', { status: 'running' });
+
+    expect((await call('GET', '/api/auth/me')).body.globalStatus).toBe('running');
+    const { body } = await call('GET', '/api/engine/status');
+    expect(body.engine.activeMainJob).toMatchObject({ id: rows[0].id, tasksTotal: 2, tasksDone: 1, pullRequests: 1 });
+  });
+
   it('hands the repository, its keys and the choices to the server', async () => {
     const repositoryId = await connect();
     const res = await start(repositoryId, { maxPullRequests: 4 });

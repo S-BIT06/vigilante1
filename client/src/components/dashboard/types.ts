@@ -40,7 +40,12 @@ export interface MainEngineSummary {
     id: string;
     repo: string;
     status: string;
+    windowStart: string;
+    windowEnd: string;
     budgetUsd: number;
+    tasksTotal: number;
+    tasksDone: number;
+    pullRequests: number;
   } | null;
   workers: Array<{ id: string; tirionOk: boolean; host?: string | null }>;
   recentTasks: Array<{ id: string; file: string; status: string }>;
@@ -184,16 +189,14 @@ export function buildDashboardTopology(input: DashboardTopologyInput): {
   const pgActiveJob = mainEngine?.activeMainJob ?? null;
   const isEngineLive = Boolean(activeShift || pgActiveJob?.status === 'running');
 
-  const taskDone = focusShift?.taskCounts.done ?? 0;
-  const taskTotal = focusShift?.taskCounts.total ?? 0;
+  // A shift started from the server's command line is not one of the app's shifts: its numbers come from the server.
+  const serverJob = !activeShift && pgActiveJob?.status === 'running' ? pgActiveJob : null;
+  const taskDone = serverJob ? serverJob.tasksDone : (focusShift?.taskCounts.done ?? 0);
+  const taskTotal = serverJob ? serverJob.tasksTotal : (focusShift?.taskCounts.total ?? 0);
   const windowElapsedPercent = (() => {
-    if (!focusShift) return mainEngine?.postgresConnected ? 100 : primaryRepo ? 68 : 24;
-    const start = Date.parse(focusShift.startedAt);
-    const end = Date.parse(focusShift.endsAt);
-    if (!Number.isNaN(start) && !Number.isNaN(end) && end > start) {
-      return clampPercent(((Date.now() - start) / (end - start)) * 100);
-    }
-    return taskTotal > 0 ? clampPercent((taskDone / taskTotal) * 100) : 50;
+    const start = Date.parse(serverJob?.windowStart ?? activeShift?.startedAt ?? '');
+    const end = Date.parse(serverJob?.windowEnd ?? activeShift?.endsAt ?? '');
+    return end > start ? clampPercent(((Date.now() - start) / (end - start)) * 100) : 0;
   })();
 
   const readinessScore = clampPercent(
@@ -222,8 +225,8 @@ export function buildDashboardTopology(input: DashboardTopologyInput): {
       : readinessScore >= 75
         ? 'ARMED & READY'
         : 'SETUP PENDING',
-    gaugeLabel: isEngineLive ? 'Shift Progress' : 'System Readiness',
-    gaugePercent: isEngineLive ? Math.max(windowElapsedPercent, 12) : readinessScore,
+    gaugeLabel: isEngineLive ? 'Time Used' : 'System Readiness',
+    gaugePercent: isEngineLive ? windowElapsedPercent : readinessScore,
     gaugeSubtext: isEngineLive
       ? pgActiveJob
         ? `PG Job #${pgActiveJob.id} (${pgActiveJob.status})`
@@ -244,8 +247,8 @@ export function buildDashboardTopology(input: DashboardTopologyInput): {
       },
       {
         label: 'PRs Ready',
-        value: String(prReadyCount),
-        tone: prReadyCount > 0 ? 'gold' : 'default',
+        value: String(serverJob ? serverJob.pullRequests : prReadyCount),
+        tone: (serverJob?.pullRequests ?? prReadyCount) > 0 ? 'gold' : 'default',
       },
       {
         label: 'Active Workers',
