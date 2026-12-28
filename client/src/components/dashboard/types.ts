@@ -35,7 +35,7 @@ export interface MainEngineSummary {
   databaseConfigured: boolean;
   postgresConnected: boolean;
   migrationsApplied: string[];
-  mode: 'main_postgres_live' | 'sqlite_omega_fallback';
+  mode: 'main_postgres_live' | 'offline';
   activeMainJob: {
     id: string;
     repo: string;
@@ -264,7 +264,7 @@ export function buildDashboardTopology(input: DashboardTopologyInput): {
       {
         id: 'core-engine',
         label: 'Control Plane',
-        value: mainEngine?.postgresConnected ? 'Azure PG Live' : 'Local SQLite',
+        value: mainEngine?.postgresConnected ? 'Server online' : 'Server offline',
         detail: mainEngine?.scriptsPresent ? 'Omega + Tirion Present' : 'Orchestrator Idle',
         tone: mainEngine?.postgresConnected ? 'live' : 'ready',
         leaves: [
@@ -406,9 +406,9 @@ export function buildDashboardTopology(input: DashboardTopologyInput): {
     id: 'omega',
     code: 'CTRL // OMEGA',
     title: 'Omega Orchestrator',
-    subtitle: omegaPg ? 'PostgreSQL Azure VPS Tunnel' : 'SQLite Fallback Mode',
+    subtitle: omegaPg ? 'Connected to your server' : 'Your server cannot be reached',
     tone: omegaPg || activeShift ? 'live' : 'ready',
-    statusLabel: omegaPg ? 'PG CONNECTED' : 'LOCAL MODE',
+    statusLabel: omegaPg ? 'CONNECTED' : 'OFFLINE',
     gaugeLabel: 'Control Synchronization',
     gaugePercent: omegaPg ? 100 : 72,
     gaugeSubtext: `${mainEngine?.migrationsApplied.length ?? 0} migration(s) · ${mainEngine?.recentEvents?.length ?? 0} event(s)`,
@@ -416,7 +416,7 @@ export function buildDashboardTopology(input: DashboardTopologyInput): {
       'Coordinates the 6-hour autonomous night shift loop, task lease locks, PostgreSQL persistence, and clean restart recovery.',
     primaryRoute: { label: 'Live Night Monitor', to: activeShift ? `/night-shifts/${activeShift.id}` : '/night-shifts' },
     metrics: [
-      { label: 'Engine Mode', value: omegaPg ? 'Azure PG' : 'SQLite', tone: omegaPg ? 'pass' : 'gold' },
+      { label: 'Engine Mode', value: omegaPg ? 'Server' : 'Offline', tone: omegaPg ? 'pass' : 'fail' },
       { label: 'PG Active Job', value: pgActiveJob ? `#${pgActiveJob.id} (${pgActiveJob.status})` : 'None' },
       { label: 'Migrations', value: String(mainEngine?.migrationsApplied.length ?? 0), tone: 'gold' },
       { label: 'Event Feed', value: String(mainEngine?.recentEvents?.length ?? 0) },
@@ -429,7 +429,7 @@ export function buildDashboardTopology(input: DashboardTopologyInput): {
         detail: pgActiveJob ? `Job #${pgActiveJob.id} · ${pgActiveJob.repo}` : 'Ready for next job',
         tone: omegaPg ? 'live' : 'idle',
         leaves: [
-          { label: 'Host Tunnel', value: omegaPg ? 'localhost:5432' : 'Local DB' },
+          { label: 'Host Tunnel', value: omegaPg ? 'Open' : 'Closed' },
           { label: 'Log Files', value: String(mainEngine?.runLogs.length ?? 0) },
         ],
       },
@@ -633,7 +633,7 @@ export function buildDashboardTopology(input: DashboardTopologyInput): {
       {
         id: 'tick-omega',
         timeLabel: 'SYNC',
-        title: omegaPg ? 'Azure PG Connected' : 'Local SQLite Standby',
+        title: omegaPg ? 'Server connected' : 'Server offline',
         nodeId: 'omega',
         tone: omegaPg ? 'live' : 'ready',
       },

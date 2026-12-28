@@ -15,7 +15,7 @@ MIN_NODE_MAJOR=22
 MIN_NODE_MINOR=18
 # Names the worker and control processes read (src/shared/config.js). Values are never printed.
 REQUIRED_NAMES="DATABASE_URL SONAR_TOKEN SONAR_ORGANIZATION SONAR_PROJECT_KEY GITHUB_TOKEN GITHUB_REPO"
-OPTIONAL_NAMES="WORKER_ID JOB_ID TIRION_MODELS GITHUB_OWNER SONAR_HOST_URL BUDGET_USD TARGET_REPO_DIR"
+OPTIONAL_NAMES="WORKER_ID JOB_ID TIRION_MODELS GITHUB_OWNER ENCRYPTION_MASTER_KEY CHECKOUTS_DIR MAX_OPEN_PRS SONAR_HOST_URL BUDGET_USD TARGET_REPO_DIR"
 
 ok() { printf 'ok    %s\n' "$1"; }
 warn() { printf 'warn  %s\n' "$1"; }
@@ -172,6 +172,11 @@ if [ "${DOCTOR_NAMES_ONLY:-0}" != "1" ]; then
   check_node
   check_tirion
   check_gh
+fi
+# With the key of the connected repositories, no single repository has to be configured here.
+if [ "$(name_state ENCRYPTION_MASTER_KEY)" = "set" ]; then
+  OPTIONAL_NAMES="$OPTIONAL_NAMES ${REQUIRED_NAMES#DATABASE_URL }"
+  REQUIRED_NAMES="DATABASE_URL"
 fi
 check_names required "$REQUIRED_NAMES"
 check_names optional "$OPTIONAL_NAMES"

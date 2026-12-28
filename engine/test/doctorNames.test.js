@@ -66,6 +66,13 @@ describe("scripts/doctor.sh setting names", () => {
     assert.match(run.stdout, /FAIL {2}GITHUB_TOKEN is missing/);
   });
 
+  it("needs no single repository's settings once it can read the connected ones", () => {
+    const run = doctor({ ENCRYPTION_MASTER_KEY: "real-key", GITHUB_TOKEN: "", GITHUB_REPO: "owner/name" });
+    assert.equal(run.status, 0, run.stdout);
+    assert.match(run.stdout, /ok {4}ENCRYPTION_MASTER_KEY is set/);
+    assert.match(run.stdout, /warn {2}GITHUB_TOKEN is not set/);
+  });
+
   it("warns, and does not fail, for an optional name with the placeholder value", async () => {
     const optionalExample = path.join(dir, "optional.example");
     await writeFile(optionalExample, "BUDGET_USD=10.00\n");

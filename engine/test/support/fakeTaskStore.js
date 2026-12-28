@@ -94,7 +94,7 @@ export function createOutside() {
     /** @type {Array<{ number: number, branch: string, commit: string }>} */
     prs: [],
     github: {
-      /** Opens a PR unless one exists for the task, as openOrReusePr does. @param {{ branch: string, commit: string }} args */
+      /** Opens a PR unless one exists for the task, as ensureDraftPr does. @param {{ branch: string, commit: string }} args */
       async openPr({ branch, commit }) {
         const existing = outside.prs[0];
         if (existing) return { result: "reused", pr: { number: existing.number, url: `https://example.test/pull/${existing.number}` }, closed: [] };
@@ -155,6 +155,10 @@ export function createDeps(store, ticket, outside, overrides = {}) {
       const result = await outside.github.openPr(args);
       const saved = store.write(ticket, { pr_url: result.pr.url, step: "pr_open", status: "done" });
       return saved ? result : { result: "fenced" };
+    },
+    closePrs: async (comment) => {
+      calls.push(["closePrs", comment]);
+      return outside.prs.map((pr) => pr.number);
     },
     sleep: async (ms) => {
       sleeps.push(ms);

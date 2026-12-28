@@ -2,9 +2,11 @@
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { loadConfig } from "../shared/config.js";
-import { createPool, heartbeat } from "../shared/db.js";
+import { loadJobConfig } from "../shared/connections.js";
+import { createPool, getJob, heartbeat } from "../shared/db.js";
 import { redact } from "../shared/redact.js";
 import { createExecutorDeps, execute } from "./executor.js";
+import { createTargetRepo } from "./targetRepo.js";
 
 export const USAGE = `Usage: npm run execute-one -- --task <id>
 
@@ -145,19 +147,22 @@ export async function main(argv, options = {}) {
  * @param {{ config: import("../shared/config.js").Config, pool: import("../shared/db.js").Queryable, taskId: string, createDeps: typeof createExecutorDeps, stdout: Pick<NodeJS.WritableStream, "write">, stderr: Pick<NodeJS.WritableStream, "write">, env: NodeJS.ProcessEnv }} args
  * @returns {Promise<number>}
  */
-async function runOnce({ config, pool, taskId, createDeps, stdout, stderr, env }) {
+async function runOnce({ config: processConfig, pool, taskId, createDeps, stdout, stderr, env }) {
   if (!(await taskExists(pool, taskId))) {
     stderr.write(`execute-one: task ${taskId} not found\n`);
     return EXIT_FAILED;
   }
-  const task = await claimTaskById(pool, { taskId, workerId: config.workerId, leaseSeconds: config.leaseSeconds });
+  const task = await claimTaskById(pool, { taskId, workerId: processConfig.workerId, leaseSeconds: processConfig.leaseSeconds });
   if (!task || task.ticket === null) {
     stderr.write(`execute-one: task ${taskId} is not claimable (it is done, parked or held by a live worker)\n`);
     return EXIT_FAILED;
   }
   const ticket = task.ticket;
+  const job = await getJob(pool, task.job_id);
+  const config = job ? await loadJobConfig(pool, processConfig, job) : processConfig;
   const issues = await loadIssues(pool, taskId);
-  const deps = createDeps({ config, pool, env, log: (message, fields) => stderr.write(`${JSON.stringify({ msg: message, ...fields })}\n`) });
+  const log = (/** @type {string} */ message, /** @type {Record<string, any>|undefined} */ fields) => stderr.write(`${JSON.stringify({ msg: message, ...fields })}\n`);
+  const deps = createDeps({ config, pool, targetRepo: createTargetRepo({ config, env, log }), env, log });
   // A real run takes minutes; keep the lease so no other worker takes the task meanwhile.
   const beat = setInterval(() => {
     heartbeat(pool, { taskId, ticket, workerId: config.workerId, leaseSeconds: config.leaseSeconds }).catch(() => {});

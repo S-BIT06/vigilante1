@@ -253,12 +253,8 @@ export function createDatabase(dbPath = config.databasePath): DbContext {
     sqlite.exec(`ALTER TABLE night_shifts ADD COLUMN main_job_id TEXT`);
   }
 
-  const now = new Date().toISOString();
-  const seedWorker = sqlite.prepare(
-    `INSERT OR IGNORE INTO workers (id, slot_name, status, last_heartbeat_at) VALUES (?, ?, 'online', ?)`,
-  );
-  seedWorker.run('worker-omega-1', 'omega-coordinator', now);
-  seedWorker.run('worker-tirion-1', 'tirion-1', now);
+  // Earlier versions listed two workers inside the app. Workers now run on the server and are copied from there.
+  sqlite.exec(`DELETE FROM workers WHERE id IN ('worker-omega-1', 'worker-tirion-1')`);
 
   const db = drizzle(sqlite, { schema });
   return { sqlite, db };

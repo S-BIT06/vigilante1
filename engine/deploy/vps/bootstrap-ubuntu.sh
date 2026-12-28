@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Vigilante Engine ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Option A Ubuntu VPS Bootstrap (22.04 / 24.04)
+# Vigilante Engine - Option A Ubuntu VPS Bootstrap (22.04 / 24.04)
 # Runs control + worker + PostgreSQL locally on VPS (127.0.0.1:5432) for 6h+ unattended execution.
 # Intended to be run as root (e.g., via `sudo bash bootstrap-ubuntu.sh`).
 
@@ -15,17 +15,18 @@ INSTALL_DIR="/opt/vigilante"
 BUNDLE_TAR="${VIGILANTE_BUNDLE_TAR:-/tmp/vigilante-engine.tar.gz}"
 TARGET_REPO="${TARGET_REPO:-}"
 
-echo "[1/7] Checking Free Tier RAM and configuring 2 GB swapfile if needed..."
+# A SonarQube scan of a whole repository can need 3 GB by itself.
+echo "[1/7] Checking memory and adding a 4 GB swap file if needed..."
 TOTAL_RAM_MB=$(awk '/MemTotal/ { printf "%d", $2 / 1024 }' /proc/meminfo)
-if [ "$TOTAL_RAM_MB" -lt 2048 ] && ! swapon --show | grep -q '/swapfile'; then
-  fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+if [ "$TOTAL_RAM_MB" -lt 7168 ] && ! swapon --show | grep -q '/swapfile'; then
+  fallocate -l 4G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=4096
   chmod 600 /swapfile
   mkswap /swapfile
   swapon /swapfile
   if ! grep -q '/swapfile' /etc/fstab; then
     echo '/swapfile none swap sw 0 0' >> /etc/fstab
   fi
-  echo "Enabled 2 GB swapfile (RAM=${TOTAL_RAM_MB}MB)."
+  echo "Enabled a 4 GB swap file (RAM=${TOTAL_RAM_MB}MB)."
 fi
 
 echo "[2/7] Installing base packages, Node.js 22, PostgreSQL, and GitHub CLI..."
@@ -99,7 +100,7 @@ if [ ! -f "$INSTALL_DIR/.env" ]; then
   fi
   chown "$VIGILANTE_USER:$VIGILANTE_USER" "$INSTALL_DIR/.env"
   chmod 600 "$INSTALL_DIR/.env"
-  echo "Created $INSTALL_DIR/.env (mode 600). Fill SONAR_* and GITHUB_* tokens before starting workers."
+  echo "Created $INSTALL_DIR/.env (mode 600). Set ENCRYPTION_MASTER_KEY before starting the services."
 fi
 
 if ! grep -q "CHANGE_PG_PASSWORD" "$INSTALL_DIR/.env"; then
@@ -126,8 +127,7 @@ echo "  1. Install Tirion CLI as $VIGILANTE_USER (if not installed) & configure 
 echo "       sudo -u $VIGILANTE_USER -H bash -c 'curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh'"
 echo "       sudo -u $VIGILANTE_USER -H tirion vortex setup"
 echo "       sudo -u $VIGILANTE_USER -H gh auth login"
-echo "  2. Edit $INSTALL_DIR/.env with SONAR_TOKEN, SONAR_ORGANIZATION, SONAR_PROJECT_KEY, GITHUB_TOKEN, GITHUB_REPO"
-echo "  3. Clone your target repo: sudo -u $VIGILANTE_USER git clone https://github.com/<owner>/<repo>.git $INSTALL_DIR/.worktrees/target"
-echo "  4. Check setup:  cd $INSTALL_DIR && sudo -u $VIGILANTE_USER npm run doctor"
-echo "  5. Submit/start job, set JOB_ID=<id> in .env, then run:"
+echo "  2. Set ENCRYPTION_MASTER_KEY in $INSTALL_DIR/.env to the same value as in the app"
+echo "  3. Check setup:  cd $INSTALL_DIR && sudo -u $VIGILANTE_USER npm run doctor"
+echo "  4. Start the services, then connect a repository and start a shift in the app:"
 echo "       sudo systemctl enable --now vigilante-control vigilante-worker"

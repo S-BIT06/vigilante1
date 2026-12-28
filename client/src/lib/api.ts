@@ -2,6 +2,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The rest of the answer, for errors that carry a choice. */
+    public data: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -48,6 +50,7 @@ export async function apiRequest<T>(
     throw new ApiError(
       res.status,
       (data.error as string) || `Request failed (${res.status})`,
+      data,
     );
   }
   return data as T;

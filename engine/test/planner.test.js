@@ -47,11 +47,11 @@ describe("control/planner pure logic", () => {
 
   it("reads exclusions from the job answers and tolerates missing or odd answers", () => {
     const parsed = exclusionsFrom({ excludedFiles: ["lib/a.js"], excludedRules: ["S1"] });
-    assert.ok(parsed.files.has("lib/a.js"));
+    assert.deepEqual(parsed.files, ["lib/a.js"]);
     assert.ok(parsed.rules.has("S1"));
     for (const answers of [{}, null, undefined, { excludedFiles: "lib/a.js", excludedRules: 3 }]) {
       const empty = exclusionsFrom(answers);
-      assert.equal(empty.files.size, 0);
+      assert.equal(empty.files.length, 0);
       assert.equal(empty.rules.size, 0);
     }
   });
@@ -69,7 +69,7 @@ describe("control/planner pure logic", () => {
       rules: RULES,
       projectKey: "proj",
       filesWithTests: new Set(["lib/a.js", "lib/skip.js", "lib/b.js"]),
-      exclusions: { files: new Set(["lib/skip.js"]), rules: new Set() }
+      exclusions: { files: ["lib/s*.js"], rules: new Set() }
     });
     assert.deepEqual(result.safe.map((c) => [c.file, c.issue.key]), [
       ["lib/a.js", "ok"],
@@ -78,12 +78,30 @@ describe("control/planner pure logic", () => {
     assert.deepEqual(result.unsafeByReason, { rule_denied: 2, no_tests: 1, excluded: 1 });
   });
 
+  it("takes files without tests when the rules allow it, and leaves earlier pull requests alone", () => {
+    const issues = [
+      issue("untested"),
+      issue("waits-for-review", { component: "proj:lib/open.js" }),
+      issue("closed-by-a-person", { component: "proj:lib/b.js" }),
+      issue("new-in-the-same-file", { component: "proj:lib/b.js" })
+    ];
+    const result = classifyIssues(issues, {
+      rules: { ...RULES, allowUntested: true },
+      projectKey: "proj",
+      filesWithTests: new Set(),
+      exclusions: { files: [], rules: new Set() },
+      earlier: { openPrFiles: new Set(["lib/open.js"]), rejectedIssues: new Set(["closed-by-a-person"]) }
+    });
+    assert.deepEqual(result.safe.map((c) => c.issue.key), ["untested", "new-in-the-same-file"]);
+    assert.deepEqual(result.unsafeByReason, { open_pr: 1, rejected_before: 1 });
+  });
+
   it("treats an excluded rule as unsafe, with or without the prefix", () => {
     const result = classifyIssues([issue("a")], {
       rules: RULES,
       projectKey: "proj",
       filesWithTests: new Set(["lib/a.js"]),
-      exclusions: { files: new Set(), rules: new Set(["S3504"]) }
+      exclusions: { files: [], rules: new Set(["S3504"]) }
     });
     assert.deepEqual(result.unsafeByReason, { excluded: 1 });
   });
@@ -148,7 +166,7 @@ describe("control/planner plan guards", () => {
     }
   });
 
-  it("fails clearly when the target checkout is missing", async () => {
+  it("needs the target checkout only when files without tests are refused", async () => {
     const job = /** @type {any} */ ({ id: "1", status: "running", answers: {} });
     await assert.rejects(
       plan({
@@ -254,8 +272,8 @@ describe("control/planner plan end to end", { skip }, () => {
 
     assert.deepEqual(result.counts, {
       found: 23,
-      safe: 10,
-      tasks: 3,
+      safe: 11,
+      tasks: 4,
       deferred: 2,
       alreadyPlanned: 0,
       appended: 0,
@@ -265,7 +283,6 @@ describe("control/planner plan end to end", { skip }, () => {
         excluded: 1,
         impact_severity: 1,
         impact_quality: 1,
-        no_tests: 1,
         unsafe_rule: 1
       }
     });
@@ -278,7 +295,8 @@ describe("control/planner plan end to end", { skip }, () => {
     assert.deepEqual(tasks.map((t) => [t.file, t.status]), [
       ["lib/each.js", "queued"],
       ["lib/internal/wrap.js", "queued"],
-      ["lib/map.js", "queued"]
+      ["lib/map.js", "queued"],
+      ["tools/build.js", "queued"]
     ]);
 
     const each = issues.filter((i) => i.file === "lib/each.js");
@@ -286,14 +304,14 @@ describe("control/planner plan end to end", { skip }, () => {
     assert.deepEqual(each.filter((i) => !i.deferred).map((i) => i.line), [10, 20, 30, 40, 50]);
     assert.ok(each.filter((i) => !i.deferred).every((i) => i.task_id === tasks[0].id));
     assert.deepEqual(each.filter((i) => i.deferred).map((i) => [i.line, i.task_id]), [[60, null], [70, null]]);
-    assert.equal(issues.length, 10);
+    assert.equal(issues.length, 11);
     assert.ok(issues.every((i) => i.rule === "S3504" && i.rule_name.includes("let")));
     assert.ok(issues.every((i) => i.verified_fixed === false));
 
     assert.equal(events.length, 1);
     assert.equal(events[0].kind, "plan");
     assert.equal(events[0].detail.found, 23);
-    assert.equal(events[0].detail.tasks, 3);
+    assert.equal(events[0].detail.tasks, 4);
     assert.equal(events[0].detail.deferred, 2);
     assert.equal(events[0].detail.unsafeByReason.rule_denied, 1);
   });
@@ -307,7 +325,7 @@ describe("control/planner plan end to end", { skip }, () => {
 
     assert.equal(result.counts.tasks, 0);
     assert.equal(result.counts.deferred, 0);
-    assert.equal(result.counts.alreadyPlanned, 3);
+    assert.equal(result.counts.alreadyPlanned, 4);
     assert.deepEqual(result.inserted.tasks, { inserted: 0, known: 0 });
     const after = await readRows(job.id);
     assert.deepEqual(after.tasks, before.tasks);
@@ -319,15 +337,15 @@ describe("control/planner plan end to end", { skip }, () => {
   it("applies the job's exclusions and plans separate jobs independently", async () => {
     const noExclusions = await createJob({});
     const { result } = await runPlan(noExclusions);
-    assert.equal(result.counts.safe, 11);
-    assert.equal(result.counts.tasks, 4);
+    assert.equal(result.counts.safe, 12);
+    assert.equal(result.counts.tasks, 5);
     assert.equal(result.counts.unsafeByReason.excluded, undefined);
 
     const excludedRule = await createJob({ excludedRules: ["S3504"] });
     const second = await runPlan(excludedRule);
     assert.equal(second.result.counts.safe, 0);
     assert.equal(second.result.counts.tasks, 0);
-    assert.equal(second.result.counts.unsafeByReason.excluded, 11);
+    assert.equal(second.result.counts.unsafeByReason.excluded, 12);
     assert.equal((await readRows(excludedRule.id)).tasks.length, 0);
   });
 
@@ -385,7 +403,7 @@ describe("control/planner plan end to end", { skip }, () => {
 
   it("counts what it would plan on a dry run and writes nothing, even for a job that does not exist yet", async () => {
     const { result } = await runPlan({ id: "", status: "submitted", answers: { excludedFiles: ["lib/excluded.js"] } }, { dryRun: true });
-    assert.equal(result.counts.tasks, 3);
+    assert.equal(result.counts.tasks, 4);
     assert.equal(result.counts.deferred, 2);
     assert.deepEqual(result.inserted.tasks, { inserted: 0, known: 0 });
 

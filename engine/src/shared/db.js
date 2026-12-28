@@ -74,6 +74,8 @@ import pg from "pg";
 
 export const JOB_STATUSES = Object.freeze(["pending", "submitted", "running", "stopped", "finished"]);
 
+/** @typedef {Record<string, string|number|boolean|null>} TaskFields Column -> new value. */
+
 /** Task columns a worker may change through fencedUpdate. Ownership and lease columns are not here. */
 export const UPDATABLE_TASK_COLUMNS = Object.freeze([
   "status",
@@ -81,6 +83,7 @@ export const UPDATABLE_TASK_COLUMNS = Object.freeze([
   "branch",
   "commit",
   "pr_url",
+  "tested",
   "attempts",
   "tokens",
   "cost_usd",
@@ -94,17 +97,22 @@ export const UPDATABLE_TASK_COLUMNS = Object.freeze([
  * @returns {import("pg").Pool}
  */
 export function createPool(connectionString, options = {}) {
-  return new pg.Pool({ connectionString, ...options });
+  const pool = new pg.Pool({ connectionString, ...options });
+  // An idle connection that breaks is reported here, and without a listener that ends the process. The
+  // pool has already dropped it, and the next query opens a new one.
+  pool.on("error", () => {});
+  return pool;
 }
 
 /**
- * Claims the next queued task of a running job, or a task whose lease has expired.
+ * Claims the next queued task of a running job, or a task whose lease has expired. With `startedOnly`
+ * only a task that already has a pushed fix is claimed: it adds no pull request to the review queue.
  * The returned row keeps the step from before the claim: see isTakeover.
  * @param {Queryable} pool
- * @param {{ jobId: string|number, workerId: string, leaseSeconds: number }} args
+ * @param {{ jobId: string|number, workerId: string, leaseSeconds: number, startedOnly?: boolean }} args
  * @returns {Promise<TaskRow|null>}
  */
-export async function claimTask(pool, { jobId, workerId, leaseSeconds }) {
+export async function claimTask(pool, { jobId, workerId, leaseSeconds, startedOnly = false }) {
   const { rows } = await pool.query(
     `UPDATE tasks t
      SET owner = $2, ticket = nextval('ticket_seq'), claims = claims + 1,
@@ -114,11 +122,12 @@ export async function claimTask(pool, { jobId, workerId, leaseSeconds }) {
        SELECT tk.id FROM tasks tk JOIN jobs j ON j.id = tk.job_id
        WHERE tk.job_id = $1 AND j.status = 'running'
          AND (tk.status = 'queued' OR (tk.status = 'running' AND tk.alive_until < now()))
+         AND (NOT $4::boolean OR tk.branch IS NOT NULL)
        ORDER BY tk.id
        FOR UPDATE OF tk SKIP LOCKED
        LIMIT 1)
      RETURNING *`,
-    [jobId, workerId, leaseSeconds]
+    [jobId, workerId, leaseSeconds, startedOnly]
   );
   return rows[0] ?? null;
 }
@@ -169,7 +178,7 @@ export async function heartbeat(pool, { taskId, ticket, workerId, leaseSeconds, 
 /**
  * Updates a task only while the caller still holds the newest ticket.
  * @param {Queryable} pool
- * @param {{ taskId: string|number, ticket: string|number, fields: Record<string, string|number|null> }} args
+ * @param {{ taskId: string|number, ticket: string|number, fields: TaskFields }} args
  * @returns {Promise<boolean>} False when 0 rows matched (the worker is fenced).
  */
 export async function fencedUpdate(pool, { taskId, ticket, fields }) {
@@ -381,6 +390,7 @@ export async function listEvents(pool, taskId) {
  * @property {string} file
  * @property {number} line
  * @property {boolean} deferred
+ * @property {boolean} verified_fixed
  */
 
 /**
@@ -391,7 +401,7 @@ export async function listEvents(pool, taskId) {
  */
 export async function listTaskIssues(pool, taskId) {
   const { rows } = await pool.query(
-    `SELECT issue_key, rule, rule_name, message, file, line, deferred
+    `SELECT issue_key, rule, rule_name, message, file, line, deferred, verified_fixed
      FROM task_issues WHERE task_id = $1 AND NOT deferred ORDER BY line, issue_key`,
     [taskId]
   );
@@ -541,6 +551,41 @@ export async function listJobsNeedingReport(pool) {
        AND NOT EXISTS (SELECT 1 FROM report_runs r WHERE r.job_id = j.id)
        AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.job_id = j.id AND t.status = 'running' AND t.alive_until > now())
      ORDER BY j.id`
+  );
+  return rows;
+}
+
+/**
+ * Tasks of ended jobs that pushed a fix and never finished it, and that no worker holds any more.
+ * Their draft pull requests are left over. A job is listed until its 'leftovers_closed' event exists.
+ * @param {Queryable} pool
+ * @returns {Promise<Array<{ job: JobRow, taskIds: string[] }>>}
+ */
+export async function listLeftovers(pool) {
+  const { rows } = await pool.query(
+    `SELECT to_jsonb(j) AS job, array_agg(t.id::text ORDER BY t.id) AS task_ids
+     FROM jobs j JOIN tasks t ON t.job_id = j.id
+     WHERE j.status IN ('stopped', 'finished') AND t.status IN ('queued', 'running') AND t.branch IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM tasks l WHERE l.job_id = j.id AND l.status = 'running' AND l.alive_until > now())
+       AND NOT EXISTS (SELECT 1 FROM events e WHERE e.job_id = j.id AND e.kind = 'leftovers_closed')
+     GROUP BY j.id ORDER BY j.id`
+  );
+  return rows.map((row) => ({ job: row.job, taskIds: row.task_ids }));
+}
+
+/**
+ * @param {Queryable} pool
+ * @param {string} repo
+ * @returns {Promise<Array<{ file: string, pr_url: string, issue_keys: string[] }>>} Finished fixes of every job on the repository.
+ */
+export async function listFinishedFixes(pool, repo) {
+  const { rows } = await pool.query(
+    `SELECT t.file, t.pr_url, COALESCE(array_agg(i.issue_key) FILTER (WHERE i.issue_key IS NOT NULL), '{}') AS issue_keys
+     FROM tasks t JOIN jobs j ON j.id = t.job_id
+     LEFT JOIN task_issues i ON i.task_id = t.id AND NOT i.deferred
+     WHERE j.repo = $1 AND t.pr_url IS NOT NULL
+     GROUP BY t.id`,
+    [repo]
   );
   return rows;
 }

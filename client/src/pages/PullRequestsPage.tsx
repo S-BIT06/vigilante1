@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { StatePanel } from '../components/ui/StatePanel';
 
@@ -16,6 +16,8 @@ interface PullRequestItem {
     whatChanged: string;
     whySafe: string;
     testsPassed: boolean;
+    /** No test covers the file. Missing in entries of earlier versions. */
+    untested?: boolean;
     qualityGate: string;
     issueGone: boolean;
   };
@@ -147,7 +149,7 @@ export const PullRequestsPage: React.FC = () => {
                       rel="noreferrer"
                       className="chamfer-sm gold-btn flex items-center gap-1.5 px-4 py-2 text-xs uppercase tracking-[0.14em]"
                     >
-                      Approve on GitHub <ExternalLink className="h-3.5 w-3.5" />
+                      Review on GitHub <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   )}
                   <button
@@ -185,10 +187,16 @@ export const PullRequestsPage: React.FC = () => {
               </div>
 
               <div className="mt-4 flex flex-wrap gap-3 font-mono-tabular text-xs">
-                <span className="flex items-center gap-1 text-[#34D399]">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Tests:{' '}
-                  {pr.evidence.testsPassed ? 'Pass' : 'Fail'}
-                </span>
+                {pr.evidence.untested ? (
+                  <span className="flex items-center gap-1 text-[#F5A642]">
+                    <AlertTriangle className="h-3.5 w-3.5" /> No test covers this file
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1 text-[#34D399]">
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Tests:{' '}
+                    {pr.evidence.testsPassed ? 'Pass' : 'Fail'}
+                  </span>
+                )}
                 <span className="flex items-center gap-1 text-[#34D399]">
                   <CheckCircle2 className="h-3.5 w-3.5" /> Quality Gate: {pr.evidence.qualityGate}
                 </span>
@@ -210,6 +218,9 @@ export const PullRequestsPage: React.FC = () => {
                   <label className="block font-mono-tabular text-[11px] uppercase tracking-wider text-[#F5A642]">
                     Why should Vigilante stop proposing this kind of fix on {pr.repoFullName}?
                   </label>
+                  <p className="mt-1 text-xs text-[#9A968E]">
+                    This closes the pull request on GitHub and switches its rules off for this repository.
+                  </p>
                   <div className="mt-2 flex flex-col gap-2 sm:flex-row">
                     <input
                       type="text"

@@ -5,6 +5,8 @@ import {
   createRepositorySchema,
   DEFAULT_MODEL_CATALOG,
   DEFAULT_SAFE_SONAR_RULES,
+  normalizeRules,
+  updateRepositorySchema,
 } from '@vigilante/shared';
 import type { VigilanteDb } from '../db/index.js';
 import { encryptedCredentials, repositories, users } from '../db/schema.js';
@@ -13,6 +15,16 @@ import { makeRequireAuth } from '../security/authMiddleware.js';
 import { fetchGitHubRepos, fetchGitHubUser } from '../services/github.js';
 import { verifySonarQubeToken } from '../services/sonarqube.js';
 import { testToolCallingConnection, type LlmProvider } from '../services/llm.js';
+
+/** The row as the pages need it, with rule keys of earlier versions brought up to date. */
+function toRepository(row: typeof repositories.$inferSelect) {
+  return {
+    ...row,
+    allowedRules: normalizeRules(JSON.parse(row.allowedRulesJson) as string[]),
+    excludedPaths: JSON.parse(row.excludedPathsJson) as string[],
+    rejectedPatterns: JSON.parse(row.rejectedPatternsJson) as string[],
+  };
+}
 
 export function registerRepositoryRoutes(app: FastifyInstance, db: VigilanteDb) {
   const requireAuth = makeRequireAuth(db);
@@ -265,12 +277,7 @@ export function registerRepositoryRoutes(app: FastifyInstance, db: VigilanteDb) 
       .orderBy(desc(repositories.updatedAt));
 
     return reply.send({
-      repositories: rows.map((r) => ({
-        ...r,
-        allowedRules: JSON.parse(r.allowedRulesJson) as string[],
-        excludedPaths: JSON.parse(r.excludedPathsJson) as string[],
-        rejectedPatterns: JSON.parse(r.rejectedPatternsJson) as string[],
-      })),
+      repositories: rows.map(toRepository),
     });
   });
 
@@ -286,6 +293,13 @@ export function registerRepositoryRoutes(app: FastifyInstance, db: VigilanteDb) 
     const now = new Date().toISOString();
     const id = crypto.randomUUID();
     const fullName = `${d.githubOwner}/${d.githubName}`;
+    const connected = await db
+      .select({ fullName: repositories.fullName })
+      .from(repositories)
+      .where(eq(repositories.userId, request.auth!.userId));
+    if (connected.some((r) => r.fullName.toLowerCase() === fullName.toLowerCase())) {
+      return reply.status(409).send({ error: `${fullName} is already connected.` });
+    }
 
     await db.insert(repositories).values({
       id,
@@ -312,12 +326,7 @@ export function registerRepositoryRoutes(app: FastifyInstance, db: VigilanteDb) 
     )[0];
 
     return reply.status(201).send({
-      repository: {
-        ...created,
-        allowedRules: JSON.parse(created.allowedRulesJson) as string[],
-        excludedPaths: JSON.parse(created.excludedPathsJson) as string[],
-        rejectedPatterns: JSON.parse(created.rejectedPatternsJson) as string[],
-      },
+      repository: toRepository(created),
     });
   });
 
@@ -333,18 +342,18 @@ export function registerRepositoryRoutes(app: FastifyInstance, db: VigilanteDb) 
       return reply.status(404).send({ error: 'Repository not found.' });
     }
 
-    const body = request.body as Partial<{
-      githubOwner: string;
-      githubName: string;
-      selectedBranch: string;
-      sonarProjectKey: string | null;
-      sonarOrg: string | null;
-      allowedRules: string[];
-      excludedPaths: string[];
-    }>;
-
-    const githubOwner = body.githubOwner?.trim() || existing.githubOwner;
-    const githubName = body.githubName?.trim() || existing.githubName;
+    const parsed = updateRepositorySchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: parsed.error.issues[0]?.message || 'Invalid repository configuration.',
+      });
+    }
+    const body = parsed.data;
+    const githubOwner = body.githubOwner || existing.githubOwner;
+    const githubName = body.githubName || existing.githubName;
+    const fullName = `${githubOwner}/${githubName}`;
+    // Another repository has another SonarQube project, so the old one is not kept for it.
+    const sameRepo = fullName === existing.fullName;
     const updatedAt = new Date().toISOString();
 
     await db
@@ -352,19 +361,23 @@ export function registerRepositoryRoutes(app: FastifyInstance, db: VigilanteDb) 
       .set({
         githubOwner,
         githubName,
-        fullName: `${githubOwner}/${githubName}`,
-        selectedBranch: body.selectedBranch?.trim() || existing.selectedBranch,
+        fullName,
+        selectedBranch: body.selectedBranch || existing.selectedBranch,
         sonarProjectKey:
-          body.sonarProjectKey !== undefined ? body.sonarProjectKey : existing.sonarProjectKey,
-        sonarOrg: body.sonarOrg !== undefined ? body.sonarOrg : existing.sonarOrg,
+          body.sonarProjectKey !== undefined
+            ? body.sonarProjectKey || null
+            : sameRepo
+              ? existing.sonarProjectKey
+              : null,
+        sonarOrg:
+          body.sonarOrg !== undefined ? body.sonarOrg || null : sameRepo ? existing.sonarOrg : null,
         allowedRulesJson: body.allowedRules
           ? JSON.stringify(body.allowedRules)
           : existing.allowedRulesJson,
         excludedPathsJson: body.excludedPaths
           ? JSON.stringify(body.excludedPaths)
           : existing.excludedPathsJson,
-        isDefaultFromGithub:
-          body.githubOwner || body.githubName ? false : existing.isDefaultFromGithub,
+        isDefaultFromGithub: sameRepo && existing.isDefaultFromGithub,
         updatedAt,
       })
       .where(and(eq(repositories.id, id), eq(repositories.userId, request.auth!.userId)));
@@ -374,12 +387,7 @@ export function registerRepositoryRoutes(app: FastifyInstance, db: VigilanteDb) 
     )[0];
 
     return reply.send({
-      repository: {
-        ...updated,
-        allowedRules: JSON.parse(updated.allowedRulesJson) as string[],
-        excludedPaths: JSON.parse(updated.excludedPathsJson) as string[],
-        rejectedPatterns: JSON.parse(updated.rejectedPatternsJson) as string[],
-      },
+      repository: toRepository(updated),
     });
   });
 }

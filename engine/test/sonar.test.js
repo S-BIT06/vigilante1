@@ -85,7 +85,7 @@ describe("shared/sonar searchIssues", () => {
       projects: "my-project",
       organization: "my-org",
       branch: "fix/x",
-      rules: "javascript:S3504,javascript:S7773",
+      rules: "javascript:S3504,typescript:S3504,javascript:S7773",
       components: "my-project:lib/each.js",
       impactSoftwareQualities: "MAINTAINABILITY",
       impactSeverities: "LOW,MEDIUM",

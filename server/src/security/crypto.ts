@@ -66,22 +66,3 @@ export function redactSecrets(input: string, secrets: string[]): string {
   }
   return output;
 }
-
-const SENSITIVE_ENV_KEY_RE =
-  /^(VIGILANTE_|GITHUB_|SONAR|OPENAI|ANTHROPIC|GEMINI|LLM_|SESSION_SECRET|ENCRYPTION_MASTER_KEY|SMTP_|DATABASE_)/i;
-
-/**
- * Produces a strictly sanitized child-process environment for executing target
- * repository test suites so no Vigilante or user credentials ever leak to target code.
- */
-export function buildSanitizedTestEnv(baseEnv: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const clean: Record<string, string> = {};
-  for (const [k, v] of Object.entries(baseEnv)) {
-    if (v === undefined) continue;
-    if (SENSITIVE_ENV_KEY_RE.test(k)) continue;
-    clean[k] = v;
-  }
-  clean.CI = 'true';
-  clean.VIGILANTE_SANDBOX = '1';
-  return clean;
-}

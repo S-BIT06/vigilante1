@@ -194,7 +194,7 @@ export const DeveloperModePage: React.FC = () => {
             Developer Mode
           </h1>
           <p className="mt-1 text-xs text-[#9A968E]">
-            Changes take effect from the next night shift. Keys are encrypted at rest and never shown again.
+            Shifts use the models signed in on your server, not these keys. Keys are encrypted at rest and never shown again.
           </p>
         </div>
         <button
