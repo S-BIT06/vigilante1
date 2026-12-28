@@ -72,11 +72,11 @@ Going back changes the programs, not the data. To restore data as well, stop the
 
 ```bash
 systemctl status vigilante-control vigilante-worker vigilante-app
-sudo journalctl -u vigilante-worker -f
-sudo journalctl -u vigilante-app -n 50      # also shows confirmation links when no email server is set
+sudo tail -f /opt/vigilante/runs/systemd-vigilante-worker.log
+sudo tail -n 50 /opt/vigilante/runs/systemd-vigilante-app.log   # also has the confirmation links when no email server is set
 ```
 
-The engine also writes `runs/systemd-vigilante-control.log` and `runs/systemd-vigilante-worker.log` in `/opt/vigilante`, one JSON object per line.
+Each service writes its own `systemd-<name>.log` there. Those of control and the worker have one JSON object per line. `journalctl -u <name>` shows only when a service started and stopped.
 
 ## Stop it
 
