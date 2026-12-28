@@ -8,7 +8,7 @@ import { decryptSecret } from '../security/crypto.js';
 import { makeRequireAuth } from '../security/authMiddleware.js';
 import { fetchGitHubRepoCheck } from '../services/github.js';
 import { verifySonarQubeToken } from '../services/sonarqube.js';
-import { connectionFor, previewShift, type ShiftPreview } from '../services/engineShifts.js';
+import { AUTOMATIC_ANALYSIS_WARNING, connectionFor, previewShift, type ShiftPreview } from '../services/engineShifts.js';
 import { getMainEngineStatus } from '../services/mainEngineBridge.js';
 
 export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
@@ -277,6 +277,7 @@ export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
         `A shift would fix nothing with today's rules.${offRules ? ` Rules with issues that are switched off: ${offRules}.` : ''}`,
       );
     }
+    if (preview?.scansItself) clarifications.push(AUTOMATIC_ANALYSIS_WARNING);
     if (repoCheck.branchProtected === false) {
       clarifications.push(
         `Branch "${repo.selectedBranch}" is not protected; Vigilante still opens PRs only and never merges automatically.`,

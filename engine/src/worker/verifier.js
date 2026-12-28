@@ -66,7 +66,7 @@ import { baseRefOf, removeWorktree } from "./worktree.js";
  *   | { result: "retryable", reason: string }} VerifyResult
  * Fail reasons: build_failed, tests_failed, issue_still_present, gate_failed, and "fenced" (the ticket
  * is stale: drop the task and write nothing more). Retryable reasons never use an attempt:
- * analysis_timeout, analysis_failed, sonar_unavailable, pr_limit. A retryable result keeps the worktree; the others remove it.
+ * analysis_timeout, analysis_failed, automatic_analysis, sonar_unavailable, pr_limit. A retryable result keeps the worktree; the others remove it.
  */
 
 export const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;

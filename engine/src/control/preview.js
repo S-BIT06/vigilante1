@@ -11,6 +11,7 @@ import { loadRules, rulesForJob } from "./rules.js";
 /**
  * @typedef {Object} ShiftPreview
  * @property {boolean} analysed False: SonarQube has not scanned the repository yet, so nothing can be said; the server scans it when the shift starts.
+ * @property {boolean} scansItself SonarQube's Automatic Analysis is on for the project, so it refuses the server's scans.
  * @property {number} found Open maintainability issues of low or medium severity.
  * @property {number} qualifying Issues Vigilante would fix.
  * @property {Array<{ file: string, issues: Array<{ key: string, rule: string, message: string, line: number }> }>} files The files they are in, in the order they would be fixed: one pull request each.
@@ -53,9 +54,10 @@ async function noneWhenUnknown(request) {
  */
 export async function previewShift({ sonar: { projectKey, ...connection }, answers, fetch }) {
   const sonar = createSonarClient({ ...connection, fetch });
-  const [analyses, issues, defaults] = await Promise.all([
+  const [analyses, issues, scansItself, defaults] = await Promise.all([
     noneWhenUnknown(sonar.projectAnalyses({ projectKey })),
     noneWhenUnknown(sonar.searchIssues({ projectKey, impactSoftwareQualities: ["MAINTAINABILITY"], impactSeverities: ["LOW", "MEDIUM"], resolved: false })),
+    sonar.scansItself(projectKey),
     loadRules()
   ]);
   const rules = rulesForJob(defaults, answers);
@@ -63,6 +65,7 @@ export async function previewShift({ sonar: { projectKey, ...connection }, answe
   const switchedOff = issues.map((issue) => toBareRuleKey(issue.rule)).filter((rule) => !rules.allow.includes(rule) && !rules.deny.includes(rule));
   return {
     analysed: analyses.length > 0,
+    scansItself,
     found: issues.length,
     qualifying: safe.length,
     files: rankFiles(safe).map(({ file, issues: found }) => ({

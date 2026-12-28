@@ -32,6 +32,8 @@ export interface Connection {
 
 export interface ShiftPreview {
   analysed: boolean;
+  /** SonarQube's Automatic Analysis is on, so it refuses the server's scans. */
+  scansItself: boolean;
   found: number;
   qualifying: number;
   files: Array<{
@@ -46,6 +48,9 @@ export interface ShiftChoices {
   allowedRules: string[];
   excludedFiles: string[];
 }
+
+export const AUTOMATIC_ANALYSIS_WARNING =
+  "SonarQube's Automatic Analysis is on for this project, so it refuses your server's scans and no fix can be checked. Turn it off in SonarQube, under Administration > Analysis Method of the project.";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -123,6 +128,9 @@ export async function shiftWarnings(preview: ShiftPreview): Promise<string[]> {
     warnings.push(
       `This shift would fix nothing. ${why}${offRules ? ` Rules with issues that are switched off: ${offRules}.` : ''}`,
     );
+  }
+  if (preview.scansItself) {
+    warnings.push(AUTOMATIC_ANALYSIS_WARNING);
   }
   const engine = await getMainEngineStatus();
   if (engine.postgresConnected) {
