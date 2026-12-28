@@ -53,7 +53,7 @@ You need an Ubuntu server (22.04 or 24.04) with 2 CPUs and 4 GB of memory, and a
 
 The first command installs the engine, its database and the app, and run again later it updates them. It then says how to install Tirion, the tool that writes the fixes, and sign it in to a model. The second command opens the app at http://localhost:3001 through a private SSH tunnel. The app itself is never reachable from the internet.
 
-To sign in with GitHub, create a [GitHub OAuth app](https://github.com/settings/developers) with the callback address `http://localhost:3001/api/auth/github/callback`, and put its ID and secret in `/opt/vigilante-app/.env` on the server. Without an email server in that file, confirmation links are written to the app's log: `sudo journalctl -u vigilante-app`.
+To sign in with GitHub, create a [GitHub OAuth app](https://github.com/settings/developers) with the callback address `http://localhost:3001/api/auth/github/callback`, and put its ID and secret in `/opt/vigilante-app/.env` on the server. Without an email server in that file, confirmation links are written to the app's log on the server, `/opt/vigilante/runs/systemd-vigilante-app.log`.
 
 Updating, going back to an earlier version, backups and logs are described in the [server guide](engine/deploy/systemd/README.md).
 

@@ -158,4 +158,8 @@ if ss -ltnH "sport = :$APP_PORT" | grep -qv '127.0.0.1'; then
   fail "the app can be reached from outside: set HOST=127.0.0.1 in $APP_DIR/.env and restart vigilante-app"
 fi
 echo "Vigilante $(git -C "$APP_DIR" -c safe.directory="$APP_DIR" rev-parse --short HEAD) is running, for this machine only, on port $APP_PORT."
-echo "To go back: sudo bash $APP_DIR/engine/deploy/vps/update-server.sh $VIGILANTE_FROM"
+if [ "$VIGILANTE_FROM" = "$REF" ]; then
+  echo "There is no other version of the app here to go back to. The backup is in $BACKUP."
+else
+  echo "To go back: sudo bash $APP_DIR/engine/deploy/vps/update-server.sh $VIGILANTE_FROM"
+fi
