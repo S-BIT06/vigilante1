@@ -6,7 +6,7 @@
 #
 # Default version: main. The app is built and everything is backed up before anything is stopped. To go back,
 # run it again with the commit it printed.
-set -euo pipefail
+set -Eeuo pipefail
 
 VIGILANTE_USER="vigilante"
 ENGINE_DIR="/opt/vigilante"
@@ -74,7 +74,9 @@ trap 'systemctl start "${SERVICES[@]}" || true; echo "The update did not finish.
 echo "[2/6] Building the app..."
 # The packages bring their own binaries, so no compiler is needed.
 as_vigilante npm ci --ignore-scripts --no-audit --no-fund --silent
-as_vigilante npm run build --silent >/dev/null
+BUILD_LOG="$(mktemp)"
+as_vigilante npm run build >"$BUILD_LOG" 2>&1 || { tail -n 25 "$BUILD_LOG" >&2; false; }
+rm -f "$BUILD_LOG"
 
 echo "[3/6] Backing up..."
 install -d -m 700 "$BACKUPS"
