@@ -55,6 +55,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void refreshSession();
   }, [refreshSession]);
 
+  // Shifts start and end by themselves, so the badge and the bell follow them on every page.
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const [me, notif] = await Promise.all([
+          apiRequest<{ user: PublicUser | null; globalStatus: GlobalStatus }>('/api/auth/me'),
+          apiRequest<{ unreadCount: number }>('/api/notifications'),
+        ]);
+        if (!me.user) return;
+        setGlobalStatus(me.globalStatus);
+        setUnreadNotifications(notif.unreadCount);
+      } catch {
+        // The connection dropped for a moment. The next round tries again.
+      }
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [signedIn]);
+
   const logout = useCallback(async () => {
     await apiRequest('/api/auth/logout', { method: 'POST', body: '{}' });
     setUser(null);
