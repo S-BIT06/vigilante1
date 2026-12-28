@@ -143,7 +143,7 @@ describe("control/safety isSafe", () => {
 describe("config/rules.json", () => {
   it("holds the rules of the design doc as bare keys", async () => {
     const rules = await loadRules();
-    assert.deepEqual(rules.allow, ["S1128", "S1481", "S1854", "S3504", "S3863", "S4325", "S6557", "S6582", "S7737", "S7773"]);
+    assert.deepEqual(rules.allow, ["S1128", "S1481", "S1854", "S3504", "S3863", "S4325", "S6557", "S6582", "S7773"]);
     assert.equal(rules.allowUntested, true);
     assert.deepEqual(rules.allowSecondaryReliability, ["S7773", "S7737"]);
     assert.deepEqual(rules.deny, ["S3776", "S107", "S138", "S1192", "S1172"]);
