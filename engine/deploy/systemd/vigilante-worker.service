@@ -18,6 +18,8 @@ ExecStart=/usr/bin/npm run workers
 Restart=always
 RestartSec=5
 KillMode=control-group
+# When a scan or a build runs out of memory, only that command ends, not this service with it.
+OOMPolicy=continue
 TimeoutStopSec=70
 StandardOutput=append:/opt/vigilante/runs/systemd-vigilante-worker.log
 StandardError=inherit

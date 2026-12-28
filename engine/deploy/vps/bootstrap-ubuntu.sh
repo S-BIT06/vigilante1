@@ -15,17 +15,18 @@ INSTALL_DIR="/opt/vigilante"
 BUNDLE_TAR="${VIGILANTE_BUNDLE_TAR:-/tmp/vigilante-engine.tar.gz}"
 TARGET_REPO="${TARGET_REPO:-}"
 
-echo "[1/7] Checking Free Tier RAM and configuring 2 GB swapfile if needed..."
+# A SonarQube scan of a whole repository can need 3 GB by itself.
+echo "[1/7] Checking memory and adding a 4 GB swap file if needed..."
 TOTAL_RAM_MB=$(awk '/MemTotal/ { printf "%d", $2 / 1024 }' /proc/meminfo)
-if [ "$TOTAL_RAM_MB" -lt 2048 ] && ! swapon --show | grep -q '/swapfile'; then
-  fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+if [ "$TOTAL_RAM_MB" -lt 7168 ] && ! swapon --show | grep -q '/swapfile'; then
+  fallocate -l 4G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=4096
   chmod 600 /swapfile
   mkswap /swapfile
   swapon /swapfile
   if ! grep -q '/swapfile' /etc/fstab; then
     echo '/swapfile none swap sw 0 0' >> /etc/fstab
   fi
-  echo "Enabled 2 GB swapfile (RAM=${TOTAL_RAM_MB}MB)."
+  echo "Enabled a 4 GB swap file (RAM=${TOTAL_RAM_MB}MB)."
 fi
 
 echo "[2/7] Installing base packages, Node.js 22, PostgreSQL, and GitHub CLI..."
