@@ -37,4 +37,9 @@ describe("control/preview", () => {
   it("says when SonarQube has not scanned the repository yet", async () => {
     assert.equal((await preview({}, { analyses: 0 })).result.analysed, false);
   });
+
+  it("says when SonarQube scans the project itself, so the server's scans would be refused", async () => {
+    assert.equal((await preview({}, { scansItself: true })).result.scansItself, true);
+    assert.equal((await preview({})).result.scansItself, false);
+  });
 });

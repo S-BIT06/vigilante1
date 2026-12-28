@@ -24,6 +24,7 @@ export const REPORT_TIMEOUT_MS = 15 * 60_000;
 const AUTOMATIC_ANALYSIS = /automatic analysis is enabled/i;
 const SCANNER_BIN = path.join(path.dirname(createRequire(import.meta.url).resolve("@sonar/scan/package.json")), "bin", "sonar-scanner.js");
 const ERROR_LINES = 6;
+const TURN_OFF = "Turn off Automatic Analysis in SonarQube, under Administration > Analysis Method of the project.";
 
 /**
  * @typedef {Object} PullRequestRef
@@ -168,12 +169,12 @@ export function createScanner({
 
   /**
    * @param {() => Promise<boolean>} isDone
-   * @param {string} what
+   * @param {() => Error} tooLate The error when it takes too long.
    */
-  async function waitUntil(isDone, what) {
+  async function waitUntil(isDone, tooLate) {
     const deadline = now() + reportTimeoutMs;
     while (!(await isDone())) {
-      if (now() >= deadline) throw tookTooLong(`${what} took too long`);
+      if (now() >= deadline) throw tooLate();
       await sleep(config.analysisPollMs);
     }
   }
@@ -186,7 +187,7 @@ export function createScanner({
         throw scanFailed(`SonarQube could not read the scan: ${redact(task.errorMessage ?? task.status, [token])}`);
       }
       return task.status === "SUCCESS";
-    }, "SonarQube's report");
+    }, () => tookTooLong("SonarQube's report took too long"));
   }
 
   /**
@@ -201,7 +202,7 @@ export function createScanner({
     log?.("sonar scans this project itself; waiting for it", { pullRequest: pullRequest.number });
     await waitUntil(
       async () => (await sonar.pullRequests(projectKey)).some((pr) => String(pr.key) === String(pullRequest.number) && pr.commit?.sha === commit),
-      "SonarQube's own analysis of the pull request"
+      () => new RetryLater("automatic_analysis", `SonarQube scans this project itself and refuses other scans, but it did not check the pull request. ${TURN_OFF}`)
     );
   }
 

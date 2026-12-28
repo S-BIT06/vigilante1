@@ -30,6 +30,7 @@ const REASONS: Record<string, { why: string; next: string }> = {
   timeout: { why: 'The fixing tool took too long.', next: 'It is tried again on its own.' },
   analysis_failed: { why: 'The SonarQube scan failed.', next: 'It is tried again on its own.' },
   analysis_timeout: { why: 'SonarQube took too long to answer.', next: 'It is tried again on its own.' },
+  automatic_analysis: { why: 'SonarQube refused the scan.', next: 'Change that setting, and it is tried again on its own.' },
   pr_limit: { why: 'The limit of open pull requests is reached.', next: 'Review some, and Vigilante opens more.' },
 };
 

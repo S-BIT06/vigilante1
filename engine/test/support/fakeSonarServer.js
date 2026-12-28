@@ -43,7 +43,7 @@ async function branchRevision(originDir, branch) {
 }
 
 /**
- * @param {{ originDir: string, readyFile?: string, firstNight?: boolean, issues?: any[], onRequest?: (url: URL) => void }} options Read on every
+ * @param {{ originDir: string, readyFile?: string, firstNight?: boolean, scansItself?: boolean, issues?: any[], onRequest?: (url: URL) => void }} options Read on every
  *   request, so a test that builds a new origin can point the same server at it.
  * @returns {import("node:http").Server} Not listening yet.
  */
@@ -64,6 +64,9 @@ export function createFakeSonarServer(options) {
         sendJson(response, 200, { analyses: known ? [{ key: `analysis-${revision.slice(0, 7)}`, date: new Date().toISOString(), revision }] : [] });
         return;
       }
+      case "/api/settings/values":
+        sendJson(response, 200, { settings: [{ key: "sonar.autoscan.enabled", value: String(options.scansItself ?? false) }] });
+        return;
       case "/api/project_branches/list":
         sendJson(response, 200, { branches: [{ name: "main", isMain: true }] });
         return;

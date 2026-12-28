@@ -57,6 +57,7 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
   let session: { rawToken: string; csrfToken: string };
   let issues: unknown[];
   let analyses: unknown[];
+  let scansItself: boolean;
   const before = { ...config };
 
   beforeAll(async () => {
@@ -71,12 +72,14 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
     config.encryptionKeyIsSet = true;
     config.sonarHostUrl = 'https://sonar.test';
     issues = [issue('i1', 'S3504', 'src/a.js'), issue('i2', 'S1481', 'src/a.js', 4), issue('i3', 'S3504', 'src/b.js')];
+    scansItself = false;
     analyses = [{ key: 'a1', date: '2026-12-27T00:00:00+0000', revision: 'abc' }];
     vi.stubGlobal('fetch', async (input: string | URL | Request) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const answers: Record<string, unknown> = {
         '/api/components/show': { component: { key: 'me_app', organization: 'me-org' } },
         '/api/project_analyses/search': { analyses },
+        '/api/settings/values': { settings: [{ key: 'sonar.autoscan.enabled', value: String(scansItself) }] },
         '/api/issues/search': { total: issues.length, paging: { pageIndex: 1, pageSize: 500, total: issues.length }, issues },
       };
       const body = url.host === 'sonar.test' ? answers[url.pathname] : undefined;
@@ -204,6 +207,13 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
     await engine.pool.query('DELETE FROM workers');
     const res = await start(await connect());
     expect(res.body.warnings).toEqual(['No worker is running on your server. The shift would wait until one is started.']);
+  });
+
+  it("warns when SonarQube's own scanning would refuse the server's", async () => {
+    scansItself = true;
+    const res = await start(await connect());
+    expect(res.status).toBe(409);
+    expect(res.body.warnings).toEqual([expect.stringContaining('Turn it off in SonarQube')]);
   });
 
   it('refuses rules that are never automatic and names what is missing', async () => {

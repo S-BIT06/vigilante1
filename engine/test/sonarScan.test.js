@@ -144,6 +144,12 @@ describe("worker/sonarScan scanPullRequest", () => {
       }
     );
   });
+
+  it("says which SonarQube setting to change when its own analysis of the pull request never comes", () =>
+    withScanner(async ({ dir, fix, scanner }) => {
+      await writeFile(path.join(dir, "fake-scanner-error"), "Automatic Analysis is enabled\n");
+      await assert.rejects(scanner.scanPullRequest(asPullRequest(fix)), retry("automatic_analysis", /Turn off Automatic Analysis/));
+    }, { pullRequests: async () => [] }));
 });
 
 describe("worker/sonarScan ensureBaseAnalysis", () => {

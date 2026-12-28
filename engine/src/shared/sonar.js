@@ -39,6 +39,7 @@
  */
 
 export const RULE_REPOSITORY = "javascript";
+const AUTOMATIC_ANALYSIS_SETTING = "sonar.autoscan.enabled";
 /** The analyser behind both languages is the same, and so are its rule numbers: S1128 exists in each. */
 export const RULE_REPOSITORIES = Object.freeze(["javascript", "typescript"]);
 export const PAGE_SIZE = 500;
@@ -302,6 +303,21 @@ export function createSonarClient({
   }
 
   /**
+   * Whether SonarQube Cloud scans the project itself ("Automatic Analysis"). It then refuses every other scan.
+   * @param {string} projectKey
+   * @returns {Promise<boolean>} False too when SonarQube does not say, for example to a token that may not read settings.
+   */
+  async function scansItself(projectKey) {
+    try {
+      const body = await get("/api/settings/values", { component: projectKey, keys: AUTOMATIC_ANALYSIS_SETTING });
+      return (body.settings ?? []).some((/** @type {any} */ setting) => setting.key === AUTOMATIC_ANALYSIS_SETTING && String(setting.value) === "true");
+    } catch (error) {
+      if (error instanceof SonarError && error.status >= 400 && error.status < 500) return false;
+      throw error;
+    }
+  }
+
+  /**
    * @returns {Promise<boolean>} Whether SonarQube accepts the token.
    */
   async function validateToken() {
@@ -333,6 +349,7 @@ export function createSonarClient({
     getRule,
     projectAnalyses,
     qualityGateStatus,
+    scansItself,
     ceActivity,
     ceTask,
     pullRequests,
