@@ -233,7 +233,7 @@ Rules:
   leave that issue alone. If you change nothing at all, reply exactly:
   SKIP: <reason>
 ```
-Repair addition: `Your previous fix failed:\n{first 15 lines of the error}\nFix it with the smallest change.`
+Repair addition: `Your previous fix failed:\n{first 15 lines of the error}\nFix it with the smallest change, and keep the issues above fixed: do not undo your fix.\nIf your change did not cause this failure, change nothing and reply SKIP: <reason>`
 
 ---
 

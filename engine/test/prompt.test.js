@@ -52,7 +52,7 @@ describe("worker/prompt renderFixPromptText", () => {
       previousError: lines.join("\n")
     });
     assert.match(text, /Your previous fix failed:\nerror line 1\nerror line 2\ntoken \[REDACTED\]\n/);
-    assert.match(text, /error line 15\nFix it with the smallest change\.\n$/);
+    assert.match(text, /error line 15\nFix it with the smallest change, and keep the issues above fixed: do not undo your fix\.\nIf your change did not cause this failure, change nothing and reply SKIP: <reason>\n$/);
     assert.doesNotMatch(text, /error line 16/);
     assert.ok(!text.includes(token));
   });
