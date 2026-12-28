@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq } from 'drizzle-orm';
+import { updatePreferencesSchema } from '@vigilante/shared';
 import type { VigilanteDb } from '../db/index.js';
 import { notificationPreferences, notifications, users } from '../db/schema.js';
 import { makeRequireAuth } from '../security/authMiddleware.js';
@@ -83,9 +84,6 @@ export function registerSettingsRoutes(app: FastifyInstance, db: VigilanteDb) {
       emailNightFinished: true,
       emailNeedsYou: true,
       emailBudgetReached: true,
-      scheduleEnabled: false,
-      scheduleCron: '0 1 * * *',
-      scheduleWindowMinutes: 360,
       updatedAt: new Date().toISOString(),
     };
 
@@ -93,26 +91,23 @@ export function registerSettingsRoutes(app: FastifyInstance, db: VigilanteDb) {
   });
 
   app.put('/api/settings/preferences', { preHandler: [requireAuth] }, async (request, reply) => {
-    const body = request.body as Partial<{
-      emailNightFinished: boolean;
-      emailNeedsYou: boolean;
-      emailBudgetReached: boolean;
-      scheduleEnabled: boolean;
-      scheduleCron: string;
-      scheduleWindowMinutes: number;
-      displayName: string;
-      defaultGithubOwner: string;
-    }>;
+    const parsed = updatePreferencesSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: parsed.error.issues[0]?.message || 'Invalid settings.',
+      });
+    }
+    const body = parsed.data;
 
     const now = new Date().toISOString();
 
-    if (body.displayName?.trim() || body.defaultGithubOwner?.trim()) {
+    if (body.displayName || body.defaultGithubOwner) {
       await db
         .update(users)
         .set({
-          displayName: body.displayName?.trim() || request.auth!.user.displayName,
+          displayName: body.displayName || request.auth!.user.displayName,
           defaultGithubOwner:
-            body.defaultGithubOwner?.trim() ?? request.auth!.user.defaultGithubOwner,
+            body.defaultGithubOwner || request.auth!.user.defaultGithubOwner,
         })
         .where(eq(users.id, request.auth!.userId));
     }
@@ -129,9 +124,6 @@ export function registerSettingsRoutes(app: FastifyInstance, db: VigilanteDb) {
         emailNightFinished: body.emailNightFinished ?? true,
         emailNeedsYou: body.emailNeedsYou ?? true,
         emailBudgetReached: body.emailBudgetReached ?? true,
-        scheduleEnabled: body.scheduleEnabled ?? false,
-        scheduleCron: body.scheduleCron ?? '0 1 * * *',
-        scheduleWindowMinutes: body.scheduleWindowMinutes ?? 360,
         updatedAt: now,
       });
     } else {
@@ -141,10 +133,6 @@ export function registerSettingsRoutes(app: FastifyInstance, db: VigilanteDb) {
           emailNightFinished: body.emailNightFinished ?? existing[0].emailNightFinished,
           emailNeedsYou: body.emailNeedsYou ?? existing[0].emailNeedsYou,
           emailBudgetReached: body.emailBudgetReached ?? existing[0].emailBudgetReached,
-          scheduleEnabled: body.scheduleEnabled ?? existing[0].scheduleEnabled,
-          scheduleCron: body.scheduleCron ?? existing[0].scheduleCron,
-          scheduleWindowMinutes:
-            body.scheduleWindowMinutes ?? existing[0].scheduleWindowMinutes,
           updatedAt: now,
         })
         .where(eq(notificationPreferences.userId, request.auth!.userId));

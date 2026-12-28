@@ -1,8 +1,8 @@
 import type { PoolClient } from 'pg';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { config } from '../config.js';
 import type { VigilanteDb } from '../db/index.js';
-import { encryptedCredentials, repositories } from '../db/schema.js';
+import { encryptedCredentials, nightShifts, repositories } from '../db/schema.js';
 import { decryptSecret } from '../security/crypto.js';
 import { enginePool, getMainEngineStatus, loadEngineModule } from './mainEngineBridge.js';
 import { findSonarOrganization } from './sonarqube.js';
@@ -240,6 +240,28 @@ export async function startEngineShift(input: {
     );
     await client.query(`INSERT INTO events (job_id, kind) VALUES ($1, 'job_start')`, [rows[0].id]);
     return rows[0].id;
+  });
+}
+
+/** Removes the user's keys from the server. The next shift saves them there again. */
+export async function forgetConnections(db: VigilanteDb, userId: string): Promise<void> {
+  const used = await db
+    .selectDistinct({ fullName: repositories.fullName })
+    .from(nightShifts)
+    .innerJoin(repositories, eq(repositories.id, nightShifts.repositoryId))
+    .where(and(eq(nightShifts.userId, userId), isNotNull(nightShifts.mainJobId)));
+  // Only a shift puts keys on the server.
+  if (used.length === 0) return;
+  const repos = used.map((r) => r.fullName);
+  await inTransaction(async (client) => {
+    const { rows: running } = await client.query<{ repo: string }>(
+      `SELECT repo FROM jobs WHERE repo = ANY($1::text[]) AND status = 'running' LIMIT 1`,
+      [repos],
+    );
+    if (running[0]) {
+      throw new ShiftBlocked(409, `A shift is still running on ${running[0].repo} and needs these keys. Stop it first.`);
+    }
+    await client.query('DELETE FROM connections WHERE repo = ANY($1::text[])', [repos]);
   });
 }
 

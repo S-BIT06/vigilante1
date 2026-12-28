@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { Pool } from 'pg';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { VigilanteDb } from '../db/index.js';
-import { nightShifts, pullRequests, shiftEvents, shiftTasks, workers } from '../db/schema.js';
+import { morningReports, nightShifts, pullRequests, shiftEvents, shiftTasks, workers } from '../db/schema.js';
 import { shiftEventBus } from './eventBus.js';
 import { enginePool } from './mainEngineBridge.js';
 import { finishShiftReport, notifyUser } from './shiftReports.js';
@@ -153,8 +153,30 @@ export class ShiftMirror {
       .select()
       .from(nightShifts)
       .where(and(inArray(nightShifts.status, ['running', 'pausing']), isNotNull(nightShifts.mainJobId)));
-    for (const shift of active) await this.copyShift(pool, shift);
-    await this.copyWorkers(pool);
+    // One shift that cannot be copied must not hold up the others
+    let failure: unknown = null;
+    for (const step of [
+      ...active.map((shift) => () => this.copyShift(pool, shift)),
+      () => this.copyWorkers(pool),
+      () => this.finishReports(),
+    ]) {
+      try {
+        await step();
+      } catch (err) {
+        failure ??= err;
+      }
+    }
+    if (failure) throw failure;
+  }
+
+  /** Ended shifts without a report: the app was closed between the two. */
+  private async finishReports(): Promise<void> {
+    const unfinished = await this.db
+      .select({ id: nightShifts.id })
+      .from(nightShifts)
+      .leftJoin(morningReports, eq(morningReports.shiftId, nightShifts.id))
+      .where(and(isNotNull(nightShifts.mainJobId), isNotNull(nightShifts.completedAt), isNull(morningReports.id)));
+    for (const shift of unfinished) await finishShiftReport(this.db, shift.id);
   }
 
   private async copyShift(pool: Pool, shift: ShiftRow): Promise<void> {
@@ -189,7 +211,7 @@ export class ShiftMirror {
     await this.copySpend(shift, tasks, events);
     const ended = job.status === 'stopped' || job.status === 'finished';
     if (!ended || job.busy) return;
-    const status = finalStatus(job, tasks);
+    await this.endShift(shift, finalStatus(job, tasks), null);
     if (job.stop_reason === 'budget') {
       await notifyUser(this.db, {
         userId: shift.userId,
@@ -199,7 +221,6 @@ export class ShiftMirror {
         body: 'Vigilante stopped because the model budget of this shift is used up.',
       });
     }
-    await this.endShift(shift, status, null);
   }
 
   private async copyTasks(shift: ShiftRow, tasks: EngineTask[], events: EngineEvent[]): Promise<void> {
@@ -305,10 +326,12 @@ export class ShiftMirror {
     shiftEventBus.emit(shift.id, 'shift_update', { status, completedAt });
   }
 
+  /** One row per worker. After a crash a worker can hold two leases for a while: the old one runs out, the newest counts. */
   private async copyWorkers(pool: Pool): Promise<void> {
     const { rows } = await pool.query<{ id: string; last_seen: Date; online: boolean; task_id: string | null; job_id: string | null }>(
-      `SELECT w.id, w.last_seen, w.last_seen > now() - interval '60 seconds' AS online, t.id::text AS task_id, t.job_id::text
-       FROM workers w LEFT JOIN tasks t ON t.owner = w.id AND t.status = 'running' AND t.alive_until > now()`,
+      `SELECT DISTINCT ON (w.id) w.id, w.last_seen, w.last_seen > now() - interval '60 seconds' AS online, t.id::text AS task_id, t.job_id::text
+       FROM workers w LEFT JOIN tasks t ON t.owner = w.id AND t.status = 'running' AND t.alive_until > now()
+       ORDER BY w.id, t.alive_until DESC NULLS LAST`,
     );
     const jobs = [...new Set(rows.flatMap((row) => (row.job_id ? [row.job_id] : [])))];
     const shifts = jobs.length > 0 ? await this.db.select().from(nightShifts).where(inArray(nightShifts.mainJobId, jobs)) : [];

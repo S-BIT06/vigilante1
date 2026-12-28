@@ -181,7 +181,7 @@ export async function fetchGitHubPullRequestStatus(
       },
     },
   );
-  if (!res.ok) return 'ready';
+  if (!res.ok) throw new Error(`GitHub could not show the pull request (${res.status}).`);
   const data = (await res.json()) as { state?: string; merged?: boolean };
   if (data.merged) return 'merged';
   if (data.state === 'closed') return 'closed';

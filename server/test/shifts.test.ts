@@ -7,7 +7,7 @@ import { eq } from 'drizzle-orm';
 import { DEFAULT_SAFE_SONAR_RULES, normalizeRules } from '@vigilante/shared';
 import { createDatabase, type DbContext } from '../src/db/index.js';
 import { config } from '../src/config.js';
-import { encryptedCredentials, notifications, users } from '../src/db/schema.js';
+import { encryptedCredentials, morningReports, nightShifts, notifications, users } from '../src/db/schema.js';
 import { buildApp } from '../src/app.js';
 import { encryptSecret } from '../src/security/crypto.js';
 import { createUserSession } from '../src/routes/auth.js';
@@ -58,6 +58,7 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
   let issues: unknown[];
   let analyses: unknown[];
   let scansItself: boolean;
+  let gitHub: Record<string, unknown>;
   const before = { ...config };
 
   beforeAll(async () => {
@@ -73,16 +74,18 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
     config.sonarHostUrl = 'https://sonar.test';
     issues = [issue('i1', 'S3504', 'src/a.js'), issue('i2', 'S1481', 'src/a.js', 4), issue('i3', 'S3504', 'src/b.js')];
     scansItself = false;
+    gitHub = {};
     analyses = [{ key: 'a1', date: '2026-12-27T00:00:00+0000', revision: 'abc' }];
     vi.stubGlobal('fetch', async (input: string | URL | Request) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const answers: Record<string, unknown> = {
+        '/api/authentication/validate': { valid: true },
         '/api/components/show': { component: { key: 'me_app', organization: 'me-org' } },
         '/api/project_analyses/search': { analyses },
         '/api/settings/values': { settings: [{ key: 'sonar.autoscan.enabled', value: String(scansItself) }] },
         '/api/issues/search': { total: issues.length, paging: { pageIndex: 1, pageSize: 500, total: issues.length }, issues },
       };
-      const body = url.host === 'sonar.test' ? answers[url.pathname] : undefined;
+      const body = url.host === 'sonar.test' ? answers[url.pathname] : gitHub[url.pathname];
       return new Response(JSON.stringify(body ?? {}), { status: body ? 200 : 404 });
     });
 
@@ -107,7 +110,7 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
     await engine.pool.query('TRUNCATE jobs, tasks, task_issues, events, workers, connections, plan_runs, report_runs CASCADE');
   });
 
-  async function call(method: 'GET' | 'POST' | 'PATCH', url: string, payload?: object) {
+  async function call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) {
     const res = await app.inject({
       method,
       url,
@@ -309,5 +312,113 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
     await engine.pool.query('UPDATE tasks SET alive_until = NULL');
     await mirror.sync();
     expect(await status()).toBe('paused');
+  });
+
+  it('shows a restarted worker once, with its newest fix, while the lease from before the crash runs out', async () => {
+    const { shiftId } = (await start(await connect())).body;
+    const jobId = (await engine.pool.query('SELECT id::text FROM jobs')).rows[0].id;
+    const lease = (seconds: number) => ({ status: 'running', step: 'fixing', owner: 'vps', claims: 1, alive_until: new Date(Date.now() + seconds * 1000) });
+    await addTask(jobId, 'src/a.js', lease(20));
+    const b = await addTask(jobId, 'src/b.js', lease(45));
+    await mirror.sync();
+    const { workers } = (await call('GET', `/api/shifts/${shiftId}`)).body;
+    expect(workers).toMatchObject([{ id: 'vps', status: 'busy', currentTaskId: `${shiftId}-t${b}` }]);
+  });
+
+  it('ends a shift at its budget and says so once, also when the mail server is down', async () => {
+    Object.assign(config, { smtpHost: '127.0.0.1', smtpPort: 1, smtpUser: 'me' });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { shiftId } = (await start(await connect())).body;
+    await engine.pool.query(`UPDATE jobs SET status = 'stopped', stop_reason = 'budget'`);
+    await mirror.sync();
+    await mirror.sync();
+    expect((await call('GET', `/api/shifts/${shiftId}`)).body.shift.status).toBe('paused');
+    expect((await ctx.db.select().from(notifications)).map((n) => n.kind).sort()).toEqual(['budget_reached', 'night_finished']);
+    expect(log).toHaveBeenCalledTimes(2);
+    log.mockRestore();
+  });
+
+  it('writes the report after all when the app was closed at that very moment', async () => {
+    const { shiftId } = (await start(await connect())).body;
+    await engine.pool.query(`UPDATE jobs SET status = 'stopped', stop_reason = 'window_end'`);
+    await ctx.db.update(nightShifts).set({ status: 'completed', completedAt: new Date().toISOString() });
+    await mirror.sync();
+    await mirror.sync();
+    expect(await ctx.db.select().from(morningReports)).toMatchObject([{ shiftId }]);
+  });
+
+  it('copies the other shifts when one cannot be copied', async () => {
+    const first = (await start(await connect('app'))).body.shiftId;
+    const second = (await start(await connect('shop'))).body.shiftId;
+    await ctx.db.update(nightShifts).set({ mainJobId: 'broken' }).where(eq(nightShifts.id, first));
+    await engine.pool.query(`UPDATE jobs SET status = 'stopped', stop_reason = 'window_end'`);
+    await expect(mirror.sync()).rejects.toThrow('broken');
+    expect((await call('GET', `/api/shifts/${second}`)).body.shift.status).toBe('completed');
+  });
+
+  it('takes the keys off the server when a key or the account is removed, but not under a running shift', async () => {
+    const { shiftId } = (await start(await connect())).body;
+    const saved = async () => (await engine.pool.query('SELECT repo FROM connections')).rowCount;
+    for (const url of ['/api/integrations/sonarqube', '/api/auth/account']) {
+      const res = await call('DELETE', url);
+      expect(res.status).toBe(409);
+      expect(res.body.error).toContain('A shift is still running on me/app');
+    }
+    expect(await saved()).toBe(1);
+    await call('POST', `/api/shifts/${shiftId}/stop-safely`, {});
+
+    config.mainDatabaseUrl = 'postgres://nobody@127.0.0.1:1/none';
+    expect((await call('DELETE', '/api/auth/account')).status).toBe(503);
+    config.mainDatabaseUrl = engine.url;
+    expect((await call('DELETE', '/api/auth/account')).status).toBe(200);
+    expect(await saved()).toBe(0);
+    expect(await ctx.db.select().from(users)).toEqual([]);
+  });
+
+  describe('the pre-scan', () => {
+    const scan = async (repositoryId: string) => (await call('POST', `/api/repositories/${repositoryId}/prescan`, {})).body.prescan;
+    const failing = (prescan: { checks: Array<{ key: string; status: string }> }, status: string) =>
+      prescan.checks.filter((check) => check.status === status).map((check) => check.key);
+
+    it('passes when everything a shift needs is there, and lists what it would fix', async () => {
+      gitHub = {
+        '/repos/me/app': { default_branch: 'main' },
+        '/repos/me/app/branches/main': { protected: true },
+        '/repos/me/app/actions/workflows': { total_count: 1 },
+        '/repos/me/app/commits/main/check-runs': { check_runs: [{ status: 'completed', conclusion: 'success' }] },
+      };
+      const repositoryId = await connect();
+      expect((await call('GET', '/api/prescans/latest')).body).toEqual({ prescan: null });
+      const prescan = await scan(repositoryId);
+      expect(prescan).toMatchObject({ status: 'passed', clarifications: [] });
+      expect(prescan.issuesSummary).toMatchObject({
+        totalIssues: 3,
+        buckets: [
+          { rule: 'S3504', count: 2, files: ['src/a.js', 'src/b.js'] },
+          { rule: 'S1481', count: 1, files: ['src/a.js'] },
+        ],
+      });
+      expect((await call('GET', `/api/prescans/latest?repositoryId=${repositoryId}`)).body.prescan).toMatchObject({ id: prescan.id, checks: prescan.checks });
+      expect((await engine.pool.query('SELECT 1 FROM jobs')).rowCount).toBe(0);
+    });
+
+    it('names each thing that would stop a shift', async () => {
+      gitHub = {
+        '/repos/me/app': { default_branch: 'main' },
+        '/repos/me/app/commits/main/check-runs': { check_runs: [{ status: 'completed', conclusion: 'failure' }] },
+      };
+      scansItself = true;
+      await engine.pool.query('UPDATE workers SET tirion_ok = false');
+      const repositoryId = await connect();
+      const broken = await scan(repositoryId);
+      expect(broken.status).toBe('failed');
+      expect(failing(broken, 'fail')).toEqual(['model_key_quota', 'main_tests_pass']);
+      expect(broken.clarifications).toEqual([expect.stringContaining('Turn it off in SonarQube')]);
+
+      gitHub = {};
+      await ctx.db.delete(encryptedCredentials).where(eq(encryptedCredentials.kind, 'sonarqube'));
+      await engine.pool.query('DELETE FROM workers');
+      expect(failing(await scan(repositoryId), 'fail')).toEqual(['repository_access', 'sonarqube_token', 'workers_online']);
+    });
   });
 });

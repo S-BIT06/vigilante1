@@ -19,16 +19,18 @@ import { redact } from "./redact.js";
  */
 
 /**
- * Turns an Error into a plain, redacted object: name, message, at most 15 stack lines.
+ * Turns an Error into a plain, redacted object: name, message, the system's or database's error code, at most 15 stack lines.
  * @param {Error} err
  * @param {string[]} secrets
- * @returns {{ name: string, message: string, stack: string[] }}
+ * @returns {{ name: string, message: string, code?: string, stack: string[] }}
  */
 function describeError(err, secrets) {
+  const { sqlState, code } = /** @type {{ code?: unknown, sqlState?: unknown }} */ (/** @type {unknown} */ (err));
   const stack = typeof err.stack === "string" && err.stack ? err.stack.split("\n") : [String(err.message)];
   return {
     name: redact(String(err.name), secrets),
     message: redact(String(err.message), secrets),
+    ...(typeof (sqlState ?? code) === "string" ? { code: redact(String(sqlState ?? code), secrets) } : {}),
     stack: stack.slice(0, 15).map((line) => redact(line, secrets))
   };
 }

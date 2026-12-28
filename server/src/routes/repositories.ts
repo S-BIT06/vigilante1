@@ -15,6 +15,14 @@ import { makeRequireAuth } from '../security/authMiddleware.js';
 import { fetchGitHubRepos, fetchGitHubUser } from '../services/github.js';
 import { verifySonarQubeToken } from '../services/sonarqube.js';
 import { testToolCallingConnection, type LlmProvider } from '../services/llm.js';
+import { forgetConnections, ShiftBlocked } from '../services/engineShifts.js';
+
+/** Integration names of the API, and the kind each key is saved under. */
+const CREDENTIAL_KINDS = new Map([
+  ['github', 'github_oauth'],
+  ['sonarqube', 'sonarqube'],
+  ['llm', 'llm_default'],
+]);
 
 /** The row as the pages need it, with rule keys of earlier versions brought up to date. */
 function toRepository(row: typeof repositories.$inferSelect) {
@@ -203,8 +211,18 @@ export function registerRepositoryRoutes(app: FastifyInstance, db: VigilanteDb) 
 
   app.delete('/api/integrations/:kind', { preHandler: [requireAuth] }, async (request, reply) => {
     const { kind } = request.params as { kind: string };
-    const mapped =
-      kind === 'github' ? 'github_oauth' : kind === 'sonarqube' ? 'sonarqube' : 'llm_default';
+    const mapped = CREDENTIAL_KINDS.get(kind);
+    if (!mapped) {
+      return reply.status(404).send({ error: 'Unknown integration.' });
+    }
+    if (mapped !== 'llm_default') {
+      try {
+        await forgetConnections(db, request.auth!.userId);
+      } catch (err) {
+        if (!(err instanceof ShiftBlocked)) throw err;
+        return reply.status(err.status).send({ error: err.message });
+      }
+    }
     await db
       .delete(encryptedCredentials)
       .where(
