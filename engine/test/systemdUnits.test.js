@@ -50,8 +50,17 @@ describe("deploy/systemd units", () => {
     });
   }
 
-  it("neither unit gives up after a crash loop", async () => {
-    for (const unit of ["vigilante-control.service", "vigilante-worker.service"]) {
+  it("vigilante-app.service restarts always, runs as a normal user and starts at boot", async () => {
+    const { Service, Install } = await readUnit("vigilante-app.service");
+    assert.deepEqual(Service.ExecStart, ["/usr/bin/node dist/index.js"]);
+    assert.deepEqual(Service.Restart, ["always"]);
+    assert.deepEqual(Service.User, ["vigilante"]);
+    assert.deepEqual(Service.EnvironmentFile, ["/opt/vigilante-app/.env"]);
+    assert.deepEqual(Install.WantedBy, ["multi-user.target"]);
+  });
+
+  it("no unit gives up after a crash loop", async () => {
+    for (const unit of ["vigilante-control.service", "vigilante-worker.service", "vigilante-app.service"]) {
       assert.deepEqual((await readUnit(unit)).Unit.StartLimitIntervalSec, ["0"]);
     }
   });

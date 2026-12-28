@@ -88,6 +88,14 @@ describe("shared/logger", () => {
     assert.equal(line.err.stack.length, 15);
   });
 
+  it("logs the error code of the system or the database, also when the message says nothing", () => {
+    const stream = new MemoryStream();
+    const logger = createLogger({ component: "worker", stream });
+    logger.error("a", { err: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) });
+    logger.error("b", { err: Object.assign(new Error("store failed"), { code: "database_error", sqlState: "42P01" }) });
+    assert.deepEqual(stream.chunks.map((/** @type {string} */ line) => JSON.parse(line).err.code), ["ECONNREFUSED", "42P01"]);
+  });
+
   it("prevents caller from spoofing fixed fields (at, level, component, worker, msg)", () => {
     const stream = new MemoryStream();
     const logger = createLogger({

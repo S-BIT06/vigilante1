@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Vigilante Engine - Option A Ubuntu VPS Bootstrap (22.04 / 24.04)
-# Runs control + worker + PostgreSQL locally on VPS (127.0.0.1:5432) for 6h+ unattended execution.
-# Intended to be run as root (e.g., via `sudo bash bootstrap-ubuntu.sh`).
+# Sets up a fresh Ubuntu server (22.04 or 24.04) for Vigilante: PostgreSQL, the engine and the web
+# app, all on this machine and closed to the internet. Safe to run again. Run as root:
+#
+#   sudo bash bootstrap-ubuntu.sh [branch, tag or commit]     (default: main)
 
 if [ "${EUID:-$(id -u)}" -ne 0 ]; then
   echo "Run as root: sudo bash $0" >&2
@@ -12,8 +13,9 @@ fi
 
 VIGILANTE_USER="vigilante"
 INSTALL_DIR="/opt/vigilante"
-BUNDLE_TAR="${VIGILANTE_BUNDLE_TAR:-/tmp/vigilante-engine.tar.gz}"
-TARGET_REPO="${TARGET_REPO:-}"
+APP_DIR="/opt/vigilante-app"
+SOURCE="https://github.com/S-BIT06/vigilante1.git"
+REF="${1:-main}"
 
 # A SonarQube scan of a whole repository can need 3 GB by itself.
 echo "[1/7] Checking memory and adding a 4 GB swap file if needed..."
@@ -32,7 +34,7 @@ fi
 echo "[2/7] Installing base packages, Node.js 22, PostgreSQL, and GitHub CLI..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y curl git ca-certificates gnupg postgresql postgresql-contrib tar openssl
+apt-get install -y curl git ca-certificates gnupg postgresql postgresql-contrib openssl
 
 NEED_NODE=1
 if command -v node >/dev/null 2>&1; then
@@ -59,20 +61,15 @@ echo "[3/7] Creating system user '$VIGILANTE_USER' and directory '$INSTALL_DIR'.
 if ! id "$VIGILANTE_USER" >/dev/null 2>&1; then
   useradd --system --create-home --shell /bin/bash "$VIGILANTE_USER"
 fi
-mkdir -p "$INSTALL_DIR" "$INSTALL_DIR/runs" "$INSTALL_DIR/.worktrees"
-chown -R "$VIGILANTE_USER:$VIGILANTE_USER" "$INSTALL_DIR"
+install -d -o "$VIGILANTE_USER" -g "$VIGILANTE_USER" "$INSTALL_DIR" "$INSTALL_DIR/runs" "$APP_DIR"
 
-echo "[4/7] Deploying Vigilante engine code..."
-if [ -f "$BUNDLE_TAR" ]; then
-  tar -xzf "$BUNDLE_TAR" -C "$INSTALL_DIR"
-  sed -i 's/\r$//' "$INSTALL_DIR/scripts/"*.sh 2>/dev/null || true
-  chown -R "$VIGILANTE_USER:$VIGILANTE_USER" "$INSTALL_DIR"
-elif [ ! -f "$INSTALL_DIR/package.json" ]; then
-  sudo -u "$VIGILANTE_USER" git clone -b main https://github.com/S-BIT06/VIGILANTE.git "$INSTALL_DIR"
+echo "[4/7] Fetching Vigilante..."
+if [ ! -d "$APP_DIR/.git" ]; then
+  sudo -u "$VIGILANTE_USER" -H git clone --quiet "$SOURCE" "$APP_DIR"
 fi
-
-cd "$INSTALL_DIR"
-sudo -u "$VIGILANTE_USER" npm ci --omit=dev --no-audit --no-fund
+sudo -u "$VIGILANTE_USER" -H git -C "$APP_DIR" fetch --quiet --tags origin
+sudo -u "$VIGILANTE_USER" -H git -C "$APP_DIR" checkout --quiet --detach "origin/$REF" 2>/dev/null \
+  || sudo -u "$VIGILANTE_USER" -H git -C "$APP_DIR" checkout --quiet --detach "$REF"
 
 echo "[5/7] Ensuring PostgreSQL role and database 'vigilante'..."
 systemctl enable --now postgresql
@@ -89,30 +86,25 @@ if [ "$DB_EXISTS" != "1" ]; then
   sudo -u postgres psql -c "CREATE DATABASE vigilante OWNER vigilante;"
 fi
 
-echo "[6/7] Initializing .env if absent and applying database migrations..."
+echo "[6/7] Settings of the engine..."
 if [ ! -f "$INSTALL_DIR/.env" ]; then
-  cp "$INSTALL_DIR/.env.example" "$INSTALL_DIR/.env"
-  PASS_TO_WRITE="${GEN_PG_PASS:-CHANGE_PG_PASSWORD}"
-  sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgres://vigilante:${PASS_TO_WRITE}@127.0.0.1:5432/vigilante|" "$INSTALL_DIR/.env"
-  sed -i "s|^TARGET_REPO_DIR=.*|TARGET_REPO_DIR=${INSTALL_DIR}/.worktrees/target|" "$INSTALL_DIR/.env"
-  if [ -n "$TARGET_REPO" ]; then
-    sed -i "s|^GITHUB_REPO=.*|GITHUB_REPO=${TARGET_REPO}|" "$INSTALL_DIR/.env"
+  if [ -z "$GEN_PG_PASS" ]; then
+    echo "The database user exists, but $INSTALL_DIR/.env does not. Restore it from /var/backups/vigilante, or create it from" >&2
+    echo "$APP_DIR/engine/.env.example with the user's password in DATABASE_URL. Then run this again." >&2
+    exit 1
   fi
-  chown "$VIGILANTE_USER:$VIGILANTE_USER" "$INSTALL_DIR/.env"
-  chmod 600 "$INSTALL_DIR/.env"
-  echo "Created $INSTALL_DIR/.env (mode 600). Set ENCRYPTION_MASTER_KEY before starting the services."
+  install -m 600 -o "$VIGILANTE_USER" -g "$VIGILANTE_USER" "$APP_DIR/engine/.env.example" "$INSTALL_DIR/.env"
+  # Connected repositories bring their own keys, so the settings for one fixed repository stay empty.
+  sed -i -E \
+    -e "s#^DATABASE_URL=.*#DATABASE_URL=postgres://vigilante:${GEN_PG_PASS}@127.0.0.1:5432/vigilante#" \
+    -e "s#^WORKER_ID=.*#WORKER_ID=vps#" \
+    -e "s#^(SONAR_TOKEN|SONAR_ORGANIZATION|SONAR_PROJECT_KEY|GITHUB_TOKEN|GITHUB_REPO)=.*#\1=#" \
+    "$INSTALL_DIR/.env"
+  echo "Created $INSTALL_DIR/.env (only the service user can read it)."
 fi
 
-if ! grep -q "CHANGE_PG_PASSWORD" "$INSTALL_DIR/.env"; then
-  sudo -u "$VIGILANTE_USER" -H bash -lc "cd $INSTALL_DIR && npm run migrate" || true
-fi
-
-echo "[7/7] Installing systemd units (control + worker)..."
-cp "$INSTALL_DIR/deploy/systemd/vigilante-control.service" /etc/systemd/system/
-cp "$INSTALL_DIR/deploy/systemd/vigilante-worker.service" /etc/systemd/system/
-cp "$INSTALL_DIR/deploy/systemd/vigilante-chaos.service" /etc/systemd/system/
-cp "$INSTALL_DIR/deploy/systemd/vigilante-chaos.timer" /etc/systemd/system/
-systemctl daemon-reload
+echo "[7/7] Installing the engine and the app..."
+bash "$APP_DIR/engine/deploy/vps/update-server.sh" "$REF"
 
 for CAND in "/home/$VIGILANTE_USER/.local/bin/tirion" "/home/$VIGILANTE_USER/.tirion/bin/tirion"; do
   if [ -x "$CAND" ] && [ ! -e /usr/local/bin/tirion ]; then
@@ -121,13 +113,11 @@ for CAND in "/home/$VIGILANTE_USER/.local/bin/tirion" "/home/$VIGILANTE_USER/.ti
 done
 
 echo ""
-echo "== Bootstrap complete =="
-echo "Next steps on this VPS:"
-echo "  1. Install Tirion CLI as $VIGILANTE_USER (if not installed) & configure Vortex + GitHub CLI:"
-echo "       sudo -u $VIGILANTE_USER -H bash -c 'curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh'"
-echo "       sudo -u $VIGILANTE_USER -H tirion vortex setup"
-echo "       sudo -u $VIGILANTE_USER -H gh auth login"
-echo "  2. Set ENCRYPTION_MASTER_KEY in $INSTALL_DIR/.env to the same value as in the app"
-echo "  3. Check setup:  cd $INSTALL_DIR && sudo -u $VIGILANTE_USER npm run doctor"
-echo "  4. Start the services, then connect a repository and start a shift in the app:"
-echo "       sudo systemctl enable --now vigilante-control vigilante-worker"
+echo "== Vigilante is installed =="
+if ! command -v tirion >/dev/null 2>&1; then
+  echo "Still to do on this server: install Tirion, which writes the fixes, and sign it in to a model:"
+  echo "  sudo -u $VIGILANTE_USER -H bash -c 'curl -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh | sh'"
+  echo "  sudo -u $VIGILANTE_USER -H tirion vortex setup"
+  echo "  sudo systemctl restart vigilante-worker"
+fi
+echo "On your PC, open the tunnel with scripts/tunnel-vps.ps1, then http://localhost:3001"
