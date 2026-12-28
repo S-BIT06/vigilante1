@@ -1,14 +1,14 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq } from 'drizzle-orm';
-import type { PreScanCheckItem, PreScanIssueBucket } from '@vigilante/shared';
+import { normalizeRules, type PreScanCheckItem, type PreScanIssueBucket } from '@vigilante/shared';
 import type { VigilanteDb } from '../db/index.js';
-import { encryptedCredentials, preScans, repositories, workers } from '../db/schema.js';
+import { encryptedCredentials, preScans, repositories } from '../db/schema.js';
 import { decryptSecret } from '../security/crypto.js';
 import { makeRequireAuth } from '../security/authMiddleware.js';
 import { fetchGitHubRepoCheck } from '../services/github.js';
-import { fetchSonarSafeIssues, verifySonarQubeToken } from '../services/sonarqube.js';
-import { testToolCallingConnection, type LlmProvider } from '../services/llm.js';
+import { verifySonarQubeToken } from '../services/sonarqube.js';
+import { AUTOMATIC_ANALYSIS_WARNING, connectionFor, previewShift, type ShiftPreview } from '../services/engineShifts.js';
 import { getMainEngineStatus } from '../services/mainEngineBridge.js';
 
 export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
@@ -73,12 +73,8 @@ export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
 
     const ghCred = creds.find((c) => c.kind === 'github_oauth');
     const sonarCred = creds.find((c) => c.kind === 'sonarqube');
-    const llmCred =
-      creds.find((c) => c.kind === 'llm_tirion_1') ?? creds.find((c) => c.kind === 'llm_default');
-
     const githubToken = ghCred ? decryptSecret(ghCred) : '';
     const sonarToken = sonarCred ? decryptSecret(sonarCred) : '';
-    const llmApiKey = llmCred ? decryptSecret(llmCred) : '';
 
     const checks: PreScanCheckItem[] = [];
 
@@ -128,7 +124,7 @@ export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
         sonarCheck.valid && sonarCheck.projectAccessible
           ? repo.sonarProjectKey
             ? `Token valid and project "${repo.sonarProjectKey}" reachable.`
-            : 'Token valid; add a SonarQube project key to scan issues.'
+            : 'Token valid.'
           : sonarCheck.error || 'SonarQube validation failed.',
       fixGuidance:
         sonarCheck.valid && sonarCheck.projectAccessible
@@ -136,31 +132,25 @@ export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
           : 'Enter a valid SonarQube Cloud token and project key in Setup or Settings.',
     });
 
-    // 3. Model key & quota
-    const llmResult = llmApiKey
-      ? await testToolCallingConnection({
-          provider: (llmCred?.provider as LlmProvider) || 'openai',
-          modelName: llmCred?.modelName || 'gpt-4o-mini',
-          apiKey: llmApiKey,
-          customEndpoint: llmCred?.customEndpoint,
-        })
-      : { ok: false, toolCalled: false, message: 'No model API key saved.', tokensUsed: 0, costUsd: 0 };
-
+    // 3. The fixing tool runs on the server, with the model account signed in there
+    const mainEngine = await getMainEngineStatus();
+    const onlineWorkers = mainEngine.workers.filter((w) => w.online);
+    const canFix = onlineWorkers.some((w) => w.tirionOk);
     checks.push({
       key: 'model_key_quota',
-      label: 'Model key & quota',
-      status: llmResult.ok ? 'pass' : 'fail',
-      detail: llmResult.ok
-        ? `Model ${llmCred?.modelName || 'default'} responded to tool-calling check.`
-        : llmResult.message,
-      fixGuidance: llmResult.ok
-        ? 'Quota and tool-calling confirmed.'
-        : 'Configure a valid model API key with sufficient quota in Setup or Developer Mode.',
+      label: 'Fixing tool on your server',
+      status: canFix ? 'pass' : onlineWorkers.length > 0 ? 'fail' : 'warning',
+      detail: canFix
+        ? 'Tirion is signed in and ready.'
+        : onlineWorkers.length > 0
+          ? 'Tirion is not signed in on your server.'
+          : 'Not known, because no worker is running.',
+      fixGuidance: canFix ? 'Ready.' : 'Sign in to Tirion on the server, then check again.',
     });
 
     // 4. Main branch tests pass (verified via GitHub check runs / workflow presence)
     let mainTestsStatus: 'pass' | 'warning' | 'fail' = 'warning';
-    let mainTestsDetail = 'Could not inspect recent CI test checks; Tirion will verify tests locally before opening any PR.';
+    let mainTestsDetail = 'Could not inspect recent CI test checks; your server runs the tests before opening any PR.';
     if (githubToken && repoCheck.accessible) {
       try {
         const res = await fetch(
@@ -207,13 +197,11 @@ export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
     checks.push({
       key: 'ci_enabled',
       label: 'CI enabled',
-      status: repoCheck.accessible && repoCheck.hasWorkflows ? 'pass' : 'warning',
+      status: 'pass',
       detail: repoCheck.hasWorkflows
-        ? 'GitHub Actions workflows detected on this repository.'
-        : 'No GitHub Actions workflows found; pull requests will rely on Vigilante test runs.',
-      fixGuidance: repoCheck.hasWorkflows
-        ? 'CI ready.'
-        : 'Enable GitHub Actions CI so pull requests run automated checks.',
+        ? 'GitHub Actions workflows also check each pull request.'
+        : 'Not needed: your server builds, tests and scans every fix itself.',
+      fixGuidance: 'Nothing to do.',
     });
 
     // 6. Branch protection
@@ -232,37 +220,35 @@ export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
     });
 
     // 7. Workers online
-    const workerRows = await db.select().from(workers);
-    const onlineCount = workerRows.filter((w) => w.status !== 'offline').length;
-    const mainEngine = await getMainEngineStatus();
     checks.push({
       key: 'workers_online',
       label: 'Workers online',
-      status: onlineCount >= 2 || mainEngine.postgresConnected ? 'pass' : 'fail',
-      detail: `${onlineCount}/${workerRows.length} Omega & Tirion worker slots online · ${mainEngine.postgresConnected ? `Main PostgreSQL connected (${mainEngine.workers.length} PG worker(s))` : 'Local SQLite Omega standby'}.`,
+      status: onlineWorkers.length > 0 ? 'pass' : 'fail',
+      detail: !mainEngine.postgresConnected
+        ? mainEngine.note
+        : onlineWorkers.length > 0
+          ? `Your server is ready (${onlineWorkers.map((w) => w.id).join(', ')}).`
+          : 'Your server is reachable, but no worker is running on it.',
       fixGuidance:
-        onlineCount >= 2 ? 'All workers ready.' : 'Restart the Vigilante server worker process.',
+        onlineWorkers.length > 0 ? 'Ready.' : 'Start the worker service on your server, then check again.',
     });
 
-    // Fetch real safe SonarQube issues if SonarQube is ready
-    const allowedRules = JSON.parse(repo.allowedRulesJson) as string[];
-    const excludedPaths = JSON.parse(repo.excludedPathsJson) as string[];
-    const rejectedPatterns = JSON.parse(repo.rejectedPatternsJson) as string[];
-
-    let issues: Awaited<ReturnType<typeof fetchSonarSafeIssues>> = [];
-    if (sonarToken && repo.sonarProjectKey && sonarCheck.valid) {
+    // What tonight's shift would fix, by the same rules the server uses
+    let preview: ShiftPreview | null = null;
+    let previewError: string | null = null;
+    if (sonarCheck.valid && githubToken) {
       try {
-        issues = await fetchSonarSafeIssues({
-          token: sonarToken,
-          projectKey: repo.sonarProjectKey,
-          branch: repo.selectedBranch,
-          allowedRules,
-          excludedPaths: [...excludedPaths, ...rejectedPatterns],
+        preview = await previewShift(await connectionFor(db, repo), {
+          allowedRules: normalizeRules(JSON.parse(repo.allowedRulesJson) as string[]),
+          excludedFiles: JSON.parse(repo.excludedPathsJson) as string[],
         });
-      } catch {
-        issues = [];
+      } catch (err) {
+        previewError = err instanceof Error ? err.message : String(err);
       }
     }
+    const issues = (preview?.files ?? []).flatMap(({ file, issues: found }) =>
+      found.map((issue) => ({ ...issue, filePath: file })),
+    );
 
     const bucketMap = new Map<string, Set<string>>();
     const countMap = new Map<string, number>();
@@ -280,9 +266,18 @@ export function registerPreScanRoutes(app: FastifyInstance, db: VigilanteDb) {
     }));
 
     const clarifications: string[] = [];
-    if (!repo.sonarProjectKey) {
-      clarifications.push('Set your SonarQube Cloud project key before launching a night shift.');
+    if (previewError) clarifications.push(previewError);
+    if (preview && !preview.analysed) {
+      clarifications.push(
+        'SonarQube has not scanned this repository yet. The first night shift scans it before fixing anything.',
+      );
+    } else if (preview && preview.qualifying === 0) {
+      const offRules = preview.notAllowed.map(({ rule, count }) => `${rule} (${count})`).join(', ');
+      clarifications.push(
+        `A shift would fix nothing with today's rules.${offRules ? ` Rules with issues that are switched off: ${offRules}.` : ''}`,
+      );
     }
+    if (preview?.scansItself) clarifications.push(AUTOMATIC_ANALYSIS_WARNING);
     if (repoCheck.branchProtected === false) {
       clarifications.push(
         `Branch "${repo.selectedBranch}" is not protected; Vigilante still opens PRs only and never merges automatically.`,

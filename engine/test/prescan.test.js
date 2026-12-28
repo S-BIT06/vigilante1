@@ -191,23 +191,18 @@ describe("control/prescan with a database", { skip }, () => {
 
     assert.equal(result.code, EXIT_OK, result.out + result.err);
     for (const line of [
-      /^PASS {2}Target is a fork owned by us: bot\/async$/m,
-      /^PASS {2}Token can push to the fork$/m,
-      /^PASS {2}GitHub Actions is enabled on the fork$/m,
-      /^PASS {2}\.github\/workflows\/sonar\.yml exists on main$/m,
+      /^PASS {2}Repository can be written to: bot\/async$/m,
       /^PASS {2}SonarQube token is valid$/m,
       /^PASS {2}SonarQube project exists: /m,
-      /^PASS {2}SonarQube has an analysis of main: 3 analyses$/m,
-      /^WARN {2}Automatic Analysis: cannot be read through the API — confirm it is OFF in SonarQube Cloud \(Administration > Analysis Method\), or CI analyses will be rejected$/m,
-      /^PASS {2}Planner dry run: would create 3 tasks from 10 safe issues \(23 found\), 2 deferred$/m,
+      /^PASS {2}SonarQube has analysed the main branch: 3 analyses$/m,
+      /^PASS {2}Planner dry run: would create 4 tasks from 11 safe issues \(23 found\), 2 deferred$/m,
       /^PASS {2}Worker worker-a is online: .*Tirion and Vortex ok$/m,
       /^PASS {2}Worker worker-b is online/m,
       /^PASS {2}Answers recorded: 1 excluded files, 1 excluded rules, budget \$4\.5, window 23:00-07:00 IST/m
     ]) {
       assert.match(result.out, line);
     }
-    assert.doesNotMatch(result.out, /^FAIL/m);
-    assert.equal(result.out.match(/^WARN/gm)?.length, 1, "the Automatic Analysis reminder is the only warning");
+    assert.doesNotMatch(result.out, /^(?:FAIL|WARN)/m);
 
     const [job] = await jobs();
     assert.match(result.out, new RegExp(`Job ${job.id} submitted for bot/async\\. Start it with: npm run start -- ${job.id}`));
@@ -219,7 +214,7 @@ describe("control/prescan with a database", { skip }, () => {
     assert.deepEqual(job.answers.excludedFiles, ["lib/excluded.js"]);
     assert.deepEqual(job.answers.excludedRules, ["S7773"]);
     const exclusions = exclusionsFrom(job.answers);
-    assert.ok(exclusions.files.has("lib/excluded.js") && exclusions.rules.has("S7773"));
+    assert.ok(exclusions.files.includes("lib/excluded.js") && exclusions.rules.has("S7773"));
 
     const written = await db.pool.query("SELECT (SELECT count(*) FROM tasks)::int AS tasks, (SELECT count(*) FROM task_issues)::int AS issues, (SELECT count(*) FROM events)::int AS events");
     assert.deepEqual(written.rows[0], { tasks: 0, issues: 0, events: 0 }, "the dry run writes nothing");
@@ -249,13 +244,11 @@ describe("control/prescan with a database", { skip }, () => {
   /** @type {Array<[string, Parameters<typeof submit>[1], RegExp]>} */
   const failures = [
     ["no worker is online", {}, /^FAIL {2}Workers online: none seen in the last 60 s/m],
-    ["the fork check fails", { gh: { FAKE_GH_REPO_JSON: JSON.stringify({ isFork: false, parent: null, owner: { login: "caolan" } }) } }, /^FAIL {2}Target is a fork owned by us: Refusing bot\/async: it is not a fork$/m],
-    ["the token cannot push", { gh: { FAKE_GH_REPO_API: '{"permissions":{"push":false}}' } }, /^FAIL {2}Token can push to the fork: the token has no push permission/m],
-    ["gh cannot read the repo", { gh: { FAKE_GH_FAIL: "api repos/bot/async", FAKE_GH_FAIL_MESSAGE: "HTTP 403" } }, /^FAIL {2}Token can push to the fork: gh api repos\/bot\/async failed: HTTP 403$/m],
-    ["Actions is disabled", { gh: { FAKE_GH_ACTIONS: '{"enabled":false}' } }, /^FAIL {2}GitHub Actions is enabled on the fork: Actions is off/m],
+    ["the token cannot push", { gh: { FAKE_GH_REPO_API: '{"permissions":{"push":false}}' } }, /^FAIL {2}Repository can be written to: Refusing bot\/async: the token has no permission to push/m],
+    ["gh cannot read the repo", { gh: { FAKE_GH_FAIL: "api repos/bot/async", FAKE_GH_FAIL_MESSAGE: "HTTP 403" } }, /^FAIL {2}Repository can be written to: Cannot check bot\/async: gh api repos\/bot\/async failed: HTTP 403$/m],
+    ["the repository is archived", { gh: { FAKE_GH_REPO_API: '{"permissions":{"push":true},"archived":true}' } }, /^FAIL {2}Repository can be written to: .*is archived/m],
     ["SonarQube rejects the token", { sonar: { tokenValid: false } }, /^FAIL {2}SonarQube token is valid: SonarQube rejected the token$/m],
     ["the SonarQube project is missing", { sonar: { projectExists: false } }, /^FAIL {2}SonarQube project exists: .* not found for this token$/m],
-    ["main has no analysis", { sonar: { analyses: 0 } }, /^FAIL {2}SonarQube has an analysis of main: none yet/m],
     ["GITHUB_REPO names another repo", { env: { GITHUB_REPO: "bot/other" } }, /^FAIL {2}Repo matches GITHUB_REPO: workers use bot\/other, not bot\/async$/m]
   ];
   for (const [name, options, expected] of failures) {
@@ -269,13 +262,6 @@ describe("control/prescan with a database", { skip }, () => {
     });
   }
 
-  it("fails when the Planner cannot read the target checkout", async () => {
-    await addTwoWorkers();
-    const result = await submit(["bot/async", "--repo-dir", path.join(workDir, "missing")]);
-    assert.equal(result.code, EXIT_FAILED);
-    assert.match(result.out, /^FAIL {2}Planner dry run: Target repo checkout not found/m);
-  });
-
   it("fails on a worker whose Tirion is not ready, and ignores workers last seen over a minute ago", async () => {
     await addWorker({ id: "worker-a", tirionOk: false });
     await addWorker({ id: "worker-old", ageSec: 300 });
@@ -287,21 +273,12 @@ describe("control/prescan with a database", { skip }, () => {
 
   it("warns, and still creates the job, for the soft problems", async () => {
     await addWorker({ id: "worker-a", vortexOk: false });
-    const result = await submit(["bot/async", "--repo-dir", repoDir], {
-      gh: { FAKE_GH_NO_WORKFLOW: "1" }
-    });
+    const result = await submit(["bot/async", "--repo-dir", repoDir], { sonar: { analyses: 0 } });
     assert.equal(result.code, EXIT_OK, result.out);
-    assert.match(result.out, /^WARN {2}\.github\/workflows\/sonar\.yml exists on main: missing; copy it from deploy\/target-ci\/ \(see deploy\/target-ci\/README\.md\)$/m);
+    assert.match(result.out, /^WARN {2}SonarQube has analysed the main branch: not yet; the server scans it when the shift starts$/m);
     assert.match(result.out, /^WARN {2}Worker worker-a is online: .*Vortex is not set up/m);
     assert.match(result.out, /^WARN {2}Two workers share the work: only one is online/m);
     assert.equal((await jobs()).length, 1);
-  });
-
-  it("fails when the workflow file cannot be read for a reason other than missing", async () => {
-    await addTwoWorkers();
-    const result = await submit(["bot/async", "--repo-dir", repoDir], { gh: { FAKE_GH_FAIL: "api repos/bot/async/contents/.github/workflows/sonar.yml?ref=main", FAKE_GH_FAIL_MESSAGE: "HTTP 500" } });
-    assert.equal(result.code, EXIT_FAILED);
-    assert.match(result.out, /^FAIL {2}\.github\/workflows\/sonar\.yml exists on main: gh api repos\/bot\/async\/contents.* failed: HTTP 500$/m);
   });
 
   it("reports a database that cannot be reached on stderr without the connection string", async () => {

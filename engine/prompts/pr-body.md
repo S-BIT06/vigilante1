@@ -3,10 +3,11 @@
 
 **What changed:** {summary}
 
-**Why it's safe:** allowlisted rule; one file; {lines} lines changed; no public API change
+**Checks**
+{checks}
 
-**Checks:** tests ✅ · quality gate ✅ · issue gone on branch ✅
+{review}
 
-**Risk:** low · Attempts: {attempts} · Worker: {worker} · Ticket: #{ticket}
+Attempts: {attempts} · Worker: {worker} · Ticket: #{ticket}
 
-Built by Tirion, run by Omega. Needs a human review before merge.
+Fixed by Vigilante. Nothing is merged without you.

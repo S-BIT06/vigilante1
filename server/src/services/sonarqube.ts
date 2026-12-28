@@ -1,13 +1,4 @@
-export interface SonarIssue {
-  key: string;
-  rule: string;
-  message: string;
-  component: string;
-  filePath: string;
-  line: number;
-  severity: string;
-  type: string;
-}
+import { config } from '../config.js';
 
 function authHeaders(token: string) {
   const basic = Buffer.from(`${token}:`).toString('base64');
@@ -22,7 +13,7 @@ export async function verifySonarQubeToken(
   projectKey?: string,
 ): Promise<{ valid: boolean; projectAccessible: boolean; error?: string }> {
   try {
-    const authRes = await fetch('https://sonarcloud.io/api/authentication/validate', {
+    const authRes = await fetch(`${config.sonarHostUrl}/api/authentication/validate`, {
       headers: authHeaders(token),
     });
     if (!authRes.ok) {
@@ -38,7 +29,7 @@ export async function verifySonarQubeToken(
     }
 
     const projRes = await fetch(
-      `https://sonarcloud.io/api/components/show?component=${encodeURIComponent(projectKey)}`,
+      `${config.sonarHostUrl}/api/components/show?component=${encodeURIComponent(projectKey)}`,
       { headers: authHeaders(token) },
     );
     return {
@@ -50,102 +41,30 @@ export async function verifySonarQubeToken(
     return {
       valid: false,
       projectAccessible: false,
-      error: err instanceof Error ? err.message : 'Unable to reach sonarcloud.io',
+      error: err instanceof Error ? err.message : 'SonarQube Cloud cannot be reached.',
     };
   }
 }
 
-export async function fetchSonarSafeIssues(params: {
-  token: string;
-  projectKey: string;
-  branch?: string;
-  allowedRules: string[];
-  excludedPaths: string[];
-}): Promise<SonarIssue[]> {
-  const url = new URL('https://sonarcloud.io/api/issues/search');
-  url.searchParams.set('componentKeys', params.projectKey);
-  url.searchParams.set('statuses', 'OPEN,CONFIRMED,REOPENED');
-  url.searchParams.set('ps', '100');
-  if (params.branch) {
-    url.searchParams.set('branch', params.branch);
+async function getJson<T>(token: string, path: string): Promise<T | null> {
+  try {
+    const res = await fetch(`${config.sonarHostUrl}${path}`, { headers: authHeaders(token) });
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
   }
-  if (params.allowedRules.length > 0) {
-    url.searchParams.set('rules', params.allowedRules.join(','));
-  }
-
-  const res = await fetch(url.toString(), {
-    headers: authHeaders(params.token),
-  });
-  if (!res.ok) {
-    throw new Error(`SonarCloud issue query failed (${res.status}).`);
-  }
-  const data = (await res.json()) as {
-    issues?: Array<{
-      key: string;
-      rule: string;
-      message: string;
-      component: string;
-      line?: number;
-      severity?: string;
-      type?: string;
-    }>;
-  };
-
-  return (data.issues ?? [])
-    .map((issue) => {
-      const colonIdx = issue.component.indexOf(':');
-      const filePath = colonIdx >= 0 ? issue.component.slice(colonIdx + 1) : issue.component;
-      return {
-        key: issue.key,
-        rule: issue.rule,
-        message: issue.message,
-        component: issue.component,
-        filePath,
-        line: issue.line ?? 1,
-        severity: issue.severity ?? 'MINOR',
-        type: issue.type ?? 'CODE_SMELL',
-      };
-    })
-    .filter((issue) => {
-      return !params.excludedPaths.some((pattern) => {
-        const normalized = pattern.replace(/^\*+\//, '').replace(/\/\*+$/, '');
-        return normalized ? issue.filePath.includes(normalized) : false;
-      });
-    });
 }
 
-export async function checkSonarQualityGate(params: {
-  token: string;
-  projectKey: string;
-  branch?: string;
-}): Promise<'OK' | 'WARN' | 'ERROR' | 'NONE'> {
-  const url = new URL('https://sonarcloud.io/api/qualitygates/project_status');
-  url.searchParams.set('projectKey', params.projectKey);
-  if (params.branch) {
-    url.searchParams.set('branch', params.branch);
-  }
-  const res = await fetch(url.toString(), {
-    headers: authHeaders(params.token),
-  });
-  if (!res.ok) return 'NONE';
-  const data = (await res.json()) as { projectStatus?: { status?: 'OK' | 'WARN' | 'ERROR' } };
-  return data.projectStatus?.status ?? 'NONE';
-}
-
-export async function isSonarIssueGone(params: {
-  token: string;
-  issueKey: string;
-}): Promise<boolean> {
-  const url = new URL('https://sonarcloud.io/api/issues/search');
-  url.searchParams.set('issues', params.issueKey);
-  const res = await fetch(url.toString(), {
-    headers: authHeaders(params.token),
-  });
-  if (!res.ok) return false;
-  const data = (await res.json()) as {
-    issues?: Array<{ status?: string }>;
-  };
-  const issue = data.issues?.[0];
-  if (!issue) return true;
-  return issue.status === 'CLOSED' || issue.status === 'RESOLVED';
+/** The organization of a project. For a project that does not exist yet: the user's organization, if there is only one. */
+export async function findSonarOrganization(token: string, projectKey: string): Promise<string | null> {
+  const project = await getJson<{ component?: { organization?: string } }>(
+    token,
+    `/api/components/show?component=${encodeURIComponent(projectKey)}`,
+  );
+  if (project?.component?.organization) return project.component.organization;
+  const mine = await getJson<{ organizations?: Array<{ key: string }> }>(
+    token,
+    '/api/organizations/search?member=true',
+  );
+  return mine?.organizations?.length === 1 ? mine.organizations[0].key : null;
 }

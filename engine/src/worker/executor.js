@@ -1,7 +1,6 @@
 // @ts-check
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { testPlanFor } from "../control/testMap.js";
 import { fencedUpdate } from "../shared/db.js";
 import { redact } from "../shared/redact.js";
 import { checkDiff, GUARD_REASONS } from "./diffGuard.js";
@@ -9,7 +8,7 @@ import { commitFile, pushBranch } from "./git.js";
 import { createModelRotation, modelArgs, modelLabel } from "./modelRotation.js";
 import { removePromptFile, renderFixPrompt } from "./prompt.js";
 import { EXIT_CONNECTION_LOST, runTirion } from "./tirion.js";
-import { DEFAULT_BASE_REF, installTirionSettings, prepareWorktree, removeWorktree } from "./worktree.js";
+import { baseRefOf, installTirionSettings, prepareWorktree, removeWorktree } from "./worktree.js";
 
 /**
  * The Executor (docs/ARCHITECTURE.md section 7). It never edits code itself: Tirion does.
@@ -36,17 +35,18 @@ import { DEFAULT_BASE_REF, installTirionSettings, prepareWorktree, removeWorktre
 /**
  * @typedef {Object} ExecutorDeps
  * @property {string} repoDir Checkout of the target repo.
- * @property {string} baseRef Where a fresh fix starts, normally origin/main.
+ * @property {string} baseRef Where a fresh fix starts, for example origin/main.
  * @property {number} timeoutSec
  * @property {number} maxDiffLines
  * @property {string[]} accessArgs Tirion access arguments.
  * @property {NodeJS.ProcessEnv} tirionEnv Environment for Tirion, without secrets.
- * @property {(file: string) => Promise<string|null>} testCommandFor Null when the file has no tests.
- * @property {(args: { taskId: string|number, ticket: string|number, fields: Record<string, string|number|null> }) => Promise<boolean>} fencedUpdate False when the ticket is stale.
+ * @property {() => Promise<void>} refreshRepo Brings the checkout to the newest commit before a new fix.
+ * @property {(file: string) => Promise<import("./repoChecks.js").FileChecks>} checksFor Which build and tests vouch for the file.
+ * @property {(args: { taskId: string|number, ticket: string|number, fields: import("../shared/db.js").TaskFields }) => Promise<boolean>} fencedUpdate False when the ticket is stale.
  * @property {(args: { repoDir: string, taskId: string|number, ticket: string|number, baseRef: string }) => Promise<{ dir: string, branch: string }>} prepareWorktree
  * @property {(dir: string) => Promise<void>} installSettings
  * @property {(dir: string) => Promise<void>} removeWorktree
- * @property {(args: { file: string, issues: PromptIssue[], testCommand: string, previousError?: string }) => Promise<string>} renderFixPrompt
+ * @property {(args: { file: string, issues: PromptIssue[], testCommand: string|null, previousError?: string }) => Promise<string>} renderFixPrompt
  * @property {(promptPath: string) => Promise<void>} removePrompt
  * @property {(args: { promptPath: string, cwd: string, timeoutSec: number, accessArgs: string[], env: NodeJS.ProcessEnv }) => Promise<TirionResult>} runTirion
  * @property {(args: { dir: string, file: string, maxLines: number }) => Promise<GuardResult>} checkDiff
@@ -69,7 +69,7 @@ import { DEFAULT_BASE_REF, installTirionSettings, prepareWorktree, removeWorktre
 export const DEFAULT_ACCESS_ARGS = Object.freeze(["--access", "workspace"]);
 export const DEFAULT_SETTINGS_PATH = fileURLToPath(new URL("../../config/tirion-worker-settings.toml", import.meta.url));
 /** Variables Tirion must not see. Its own provider key is not in this list. */
-const SECRET_ENV_NAMES = ["GITHUB_TOKEN", "GH_TOKEN", "SONAR_TOKEN", "DATABASE_URL"];
+const SECRET_ENV_NAMES = ["GITHUB_TOKEN", "GH_TOKEN", "SONAR_TOKEN", "DATABASE_URL", "ENCRYPTION_MASTER_KEY"];
 export const NETWORK_ERROR = /could not resolve host|unable to access|connection (?:timed out|reset|refused)|early eof|hung up unexpectedly|network is unreachable|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN|operation timed out/i;
 const ERROR_MAX_CHARS = 2000;
 
@@ -122,6 +122,16 @@ export function resultForRun(run) {
     return { result: "failed", reason: "tirion_error", error: run.errorText || `tirion exited with ${run.exitCode}` };
   }
   return null;
+}
+
+/**
+ * Tirion's rules (config/tirion-worker-settings.toml) deny npm scripts, because one can change files
+ * or do anything else. Such tests run afterwards, in the Verifier.
+ * @param {string|null} command
+ * @returns {string|null}
+ */
+function allowedForTirion(command) {
+  return command && !/\bnpm (?:test|run)\b/.test(command) ? command : null;
 }
 
 /**
@@ -254,15 +264,16 @@ async function recordAndPush(deps, { task, ticket, dir, branch, commit }) {
  * @returns {Promise<ExecuteResult>}
  */
 async function runPipeline({ task, issues, ticket, attempt, previousError, deps }, state) {
-  const testCommand = await deps.testCommandFor(task.file);
-  if (!testCommand) return { result: "skipped", reason: "no_tests" };
+  if (!task.commit) await deps.refreshRepo();
+  const checks = await deps.checksFor(task.file);
+  if (checks.blocked) return { result: "skipped", reason: checks.blocked };
   if (!(await deps.fencedUpdate({ taskId: task.id, ticket, fields: { step: "fixing" } }))) return FENCED;
 
   const baseRef = task.commit || deps.baseRef;
   const { dir, branch } = await deps.prepareWorktree({ repoDir: deps.repoDir, taskId: task.id, ticket, baseRef });
   state.dir = dir;
   await deps.installSettings(dir);
-  state.promptPath = await deps.renderFixPrompt({ file: task.file, issues, testCommand, previousError });
+  state.promptPath = await deps.renderFixPrompt({ file: task.file, issues, testCommand: allowedForTirion(checks.tests), previousError });
 
   const run = await runWithFallback(deps, { promptPath: state.promptPath, dir, attempt, task, ticket });
   if (!run) return FENCED;
@@ -314,24 +325,25 @@ async function cleanup(deps, state) {
 
 /**
  * Wires the real git, Tirion and database calls.
- * @param {{ config: import("../shared/config.js").Config, pool: import("../shared/db.js").Queryable, repoDir?: string, settingsPath?: string, env?: NodeJS.ProcessEnv, log?: ExecutorDeps["log"] }} args
+ * @param {{ config: import("../shared/config.js").Config, pool: import("../shared/db.js").Queryable, targetRepo: import("./targetRepo.js").TargetRepo, settingsPath?: string, env?: NodeJS.ProcessEnv, log?: ExecutorDeps["log"] }} args
  * @returns {ExecutorDeps}
  */
-export function createExecutorDeps({ config, pool, repoDir = config.targetRepoDir, settingsPath = DEFAULT_SETTINGS_PATH, env = process.env, log }) {
-  const resolvedRepo = path.resolve(repoDir);
+export function createExecutorDeps({ config, pool, targetRepo, settingsPath = DEFAULT_SETTINGS_PATH, env = process.env, log }) {
+  const resolvedRepo = path.resolve(config.targetRepoDir);
   const token = config.github.token;
   const identity = { name: config.github.botName, email: config.github.botEmail };
   return {
     repoDir: resolvedRepo,
-    baseRef: DEFAULT_BASE_REF,
+    baseRef: baseRefOf(config.github.baseBranch),
     timeoutSec: config.tirionTimeoutSec,
     maxDiffLines: config.maxDiffLines,
     accessArgs: [...DEFAULT_ACCESS_ARGS],
     tirionEnv: tirionEnvFrom(env),
-    testCommandFor: async (file) => {
-      const plan = await testPlanFor({ repoDir: resolvedRepo, file });
-      return plan.exists ? plan.command : null;
+    refreshRepo: async () => {
+      await targetRepo.update();
+      await targetRepo.install();
     },
+    checksFor: targetRepo.checksFor,
     fencedUpdate: (args) => fencedUpdate(pool, args),
     prepareWorktree: (args) => prepareWorktree({ ...args, token }),
     installSettings: (dir) => installTirionSettings({ dir, settingsPath }),

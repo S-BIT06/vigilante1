@@ -22,7 +22,7 @@ import { redact } from "../shared/redact.js";
  * @typedef {Object} RenderOptions
  * @property {string} file Path of the file to fix, relative to the repo root.
  * @property {PromptIssue[]} issues
- * @property {string} testCommand
+ * @property {string|null} testCommand Null: Tirion runs no tests itself.
  * @property {string} [previousError] Output of the failed first attempt (repair attempt only).
  * @property {string[]} [secrets] Extra values to mask in previousError.
  * @property {string} [templatePath] Replaces prompts/fix-issue.txt, for tests.
@@ -32,6 +32,7 @@ import { redact } from "../shared/redact.js";
 export const DEFAULT_TEMPLATE_PATH = fileURLToPath(new URL("../../prompts/fix-issue.txt", import.meta.url));
 export const PREVIOUS_ERROR_MAX_LINES = 15;
 const PROMPT_FILE_NAME = "prompt.txt";
+const NO_TESTS_RULE = "Do not run builds or tests. They run after you finish.";
 
 /**
  * Keeps a SonarQube message on one line so it cannot add lines of its own to the prompt.
@@ -58,7 +59,7 @@ function formatIssue(issue) {
  */
 export function repairSection(previousError, secrets = []) {
   const firstLines = previousError.split(/\r?\n/).slice(0, PREVIOUS_ERROR_MAX_LINES).join("\n");
-  return `Your previous fix failed:\n${redact(firstLines, secrets)}\nFix it with the smallest change.\n`;
+  return `Your previous fix failed:\n${redact(firstLines, secrets)}\nFix it with the smallest change, and keep the issues above fixed: do not undo your fix.\nIf your change did not cause this failure, change nothing and reply SKIP: <reason>\n`;
 }
 
 /**
@@ -76,9 +77,9 @@ export async function renderFixPromptText({ file, issues, testCommand, previousE
   const values = {
     file_path: file,
     issues: issues.map(formatIssue).join("\n"),
-    test_command: testCommand
+    test_rule: testCommand ? `Run only the tests related to this file: ${testCommand}` : NO_TESTS_RULE
   };
-  const text = template.replaceAll(/\{(file_path|issues|test_command)\}/g, (_match, key) => values[key]);
+  const text = template.replaceAll(/\{(file_path|issues|test_rule)\}/g, (_match, key) => values[key]);
   if (!previousError) return text;
   return `${text}\n${repairSection(previousError, secrets)}`;
 }

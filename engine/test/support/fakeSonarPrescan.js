@@ -7,6 +7,7 @@ import { createFakeFetch, createScenarioFetch, json } from "./fakeSonar.js";
  * @property {boolean} [tokenValid] Default true. False answers 401 on the token check.
  * @property {boolean} [projectExists] Default true. False answers 404 for the project.
  * @property {number} [analyses] Analyses of main. Default 3.
+ * @property {boolean} [scansItself] Default false. True: Automatic Analysis is on.
  */
 
 /**
@@ -14,7 +15,7 @@ import { createFakeFetch, createScenarioFetch, json } from "./fakeSonar.js";
  * @param {PrescanFakeOptions} [options]
  * @returns {ReturnType<typeof createFakeFetch>}
  */
-export function createPrescanFetch(scenario, { tokenValid = true, projectExists = true, analyses = 3 } = {}) {
+export function createPrescanFetch(scenario, { tokenValid = true, projectExists = true, analyses = 3, scansItself = false } = {}) {
   const base = createScenarioFetch(scenario);
   return createFakeFetch(async (url) => {
     switch (url.pathname) {
@@ -24,6 +25,8 @@ export function createPrescanFetch(scenario, { tokenValid = true, projectExists 
         return projectExists ? json({ component: { key: url.searchParams.get("component") } }) : json({ errors: [{ msg: "not found" }] }, 404);
       case "/api/project_analyses/search":
         return json({ analyses: Array.from({ length: analyses }, (_, i) => ({ key: `a${i}`, date: "2026-12-19T10:00:00+0000" })) });
+      case "/api/settings/values":
+        return json({ settings: [{ key: "sonar.autoscan.enabled", value: String(scansItself) }] });
       default:
         return base.fetch(url.toString());
     }

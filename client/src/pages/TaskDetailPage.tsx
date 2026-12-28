@@ -170,13 +170,15 @@ export const TaskDetailPage: React.FC = () => {
               </div>
             </section>
 
-            {/* Code Diff */}
-            <section>
-              <h2 className="font-heading mb-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
-                Single-File Code Diff
-              </h2>
-              <DiffViewer diffText={task.diffText || ''} filePath={task.filePath} />
-            </section>
+            {/* Code Diff, of shifts that ran in earlier versions; now it is in the draft pull request */}
+            {task.diffText && (
+              <section>
+                <h2 className="font-heading mb-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
+                  Single-File Code Diff
+                </h2>
+                <DiffViewer diffText={task.diffText} filePath={task.filePath} />
+              </section>
+            )}
 
             {/* Test Output & Nested Trace Tree */}
             <div className="grid gap-6 lg:grid-cols-2">

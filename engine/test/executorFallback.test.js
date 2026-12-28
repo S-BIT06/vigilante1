@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../src/shared/config.js";
 import { createExecutorDeps, execute } from "../src/worker/executor.js";
+import { CHECKS, fakeTargetRepo } from "./support/fakeTargetRepo.js";
 import { createModelRotation } from "../src/worker/modelRotation.js";
 import { runTirion } from "../src/worker/tirion.js";
 
@@ -52,7 +53,8 @@ function setup(overrides = {}) {
     maxDiffLines: 30,
     accessArgs: ["--access", "workspace"],
     tirionEnv: {},
-    testCommandFor: async () => "npx mocha test/map.js",
+    refreshRepo: async () => {},
+    checksFor: async () => CHECKS,
     fencedUpdate: async ({ fields }) => {
       updates.push(fields);
       return true;
@@ -236,13 +238,13 @@ describe("worker/executor createExecutorDeps and TIRION_MODELS", () => {
 
   it("starts every worker on the first model of TIRION_MODELS", () => {
     const config = loadConfig({ ...base, TIRION_MODELS: "claude_code:claude-sonnet-5-5,gemini:gemini-flash-lite-latest" }, { role: "worker" });
-    const deps = createExecutorDeps({ config, pool });
+    const deps = createExecutorDeps({ config, pool, targetRepo: fakeTargetRepo() });
     assert.equal(deps.models?.size, 2);
     assert.deepEqual(deps.models?.current(), MODELS[0]);
   });
 
   it("has no model arguments at all when TIRION_MODELS is not set", () => {
-    const deps = createExecutorDeps({ config: loadConfig(base, { role: "worker" }), pool });
+    const deps = createExecutorDeps({ config: loadConfig(base, { role: "worker" }), pool, targetRepo: fakeTargetRepo() });
     assert.equal(deps.models?.size, 0);
     assert.equal(deps.models?.current(), null);
   });

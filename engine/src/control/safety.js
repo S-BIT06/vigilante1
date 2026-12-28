@@ -1,5 +1,5 @@
 // @ts-check
-import { toBareRuleKey } from "../shared/sonar.js";
+import { isSupportedLanguage, toBareRuleKey } from "../shared/sonar.js";
 
 /**
  * The four "safe issue" checks of docs/ARCHITECTURE.md section 3.
@@ -9,6 +9,7 @@ import { toBareRuleKey } from "../shared/sonar.js";
  * @typedef {Object} Rules
  * @property {readonly string[]} allow Bare rule keys that may be fixed.
  * @property {readonly string[]} [allowSecondaryReliability] Bare rule keys allowed when SonarQube adds a non-HIGH RELIABILITY tag alongside MAINTAINABILITY.
+ * @property {boolean} [allowUntested] Whether files without tests may be fixed. Their pull request is labelled untested.
  * @property {readonly string[]} deny Bare rule keys that never are.
  * @property {Readonly<Record<string, readonly string[]>>} needsHuman Rule key -> words in the message that make the fix unsafe.
  */
@@ -28,13 +29,16 @@ export const SAFE_SEVERITIES = Object.freeze(["LOW", "MEDIUM"]);
 export const SAFE_QUALITY = "MAINTAINABILITY";
 
 export const UNSAFE_REASONS = Object.freeze({
+  language: "language",
   ruleDenied: "rule_denied",
   unsafeRule: "unsafe_rule",
   ruleNotAllowed: "rule_not_allowed",
   impactQuality: "impact_quality",
   impactSeverity: "impact_severity",
   noTests: "no_tests",
-  excluded: "excluded"
+  excluded: "excluded",
+  openPr: "open_pr",
+  rejectedBefore: "rejected_before"
 });
 
 /**
@@ -51,6 +55,7 @@ function unsafe(reason) {
  * @returns {string|null} A reason when the rule or message rules the issue out.
  */
 function ruleProblem(issue, rules) {
+  if (!isSupportedLanguage(issue.rule)) return UNSAFE_REASONS.language;
   const rule = toBareRuleKey(issue.rule);
   if (rules.deny.includes(rule)) return UNSAFE_REASONS.ruleDenied;
   const dangerousWords = rules.needsHuman[rule] ?? [];
@@ -61,6 +66,7 @@ function ruleProblem(issue, rules) {
 
 /**
  * @param {import("../shared/sonar.js").SonarIssue} issue
+ * @param {Rules} rules
  * @returns {string|null} A reason when the impacts are not maintainability-only with low or medium severity.
  */
 function impactProblem(issue, rules) {
@@ -94,7 +100,7 @@ function impactProblem(issue, rules) {
 export function isSafe(issue, { rules, testsExist, excluded }) {
   const problem = ruleProblem(issue, rules) ?? impactProblem(issue, rules);
   if (problem !== null) return unsafe(problem);
-  if (!testsExist) return unsafe(UNSAFE_REASONS.noTests);
+  if (!testsExist && !rules.allowUntested) return unsafe(UNSAFE_REASONS.noTests);
   if (excluded) return unsafe(UNSAFE_REASONS.excluded);
   return { safe: true };
 }

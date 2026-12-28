@@ -11,6 +11,7 @@ import { createTaskCheckpoints } from "../src/worker/checkpoints.js";
 import { runTask } from "../src/worker/taskWorkflow.js";
 import { createRunTaskDeps, trackUsage } from "../src/worker/runTaskDeps.js";
 import { createOutside } from "./support/fakeTaskStore.js";
+import { BLOCKED, fakeTargetRepo } from "./support/fakeTargetRepo.js";
 
 /** @returns {string|undefined} */
 function findDatabaseUrl() {
@@ -172,6 +173,7 @@ describe("worker against PostgreSQL", { skip }, () => {
           const saved = await write({ pr_url: opened.pr.url, step: "pr_open", status: "done" });
           return saved ? opened : { result: "fenced" };
         },
+        closePrs: async () => [],
         sleep: async () => {},
         shouldStop: () => false,
         isFenced: () => false,
@@ -295,14 +297,13 @@ describe("worker against PostgreSQL", { skip }, () => {
       const { jobId, taskIds } = await createJobWithTasks(1);
       const workerId = workerName("deps");
       const config = configFor(workerId, jobId);
-      await pool.query("UPDATE tasks SET file = 'docs/readme.md' WHERE id = $1", [taskIds[0]]); // a file with no tests: the Executor skips it
       const task = /** @type {import("../src/shared/db.js").TaskRow} */ (await claimTask(pool, { jobId, workerId, leaseSeconds: LEASE }));
       const stop = new AbortController();
       /** @type {string[]} */
       const logged = [];
       const deps = createRunTaskDeps({
-        config, pool, task, stopSignal: stop.signal, shouldStop: () => false, isFenced: () => false,
-        github: /** @type {any} */ ({}), log: (message) => logged.push(message)
+        config, pool, task, targetRepo: fakeTargetRepo(() => BLOCKED), stopSignal: stop.signal, shouldStop: () => false, isFenced: () => false,
+        github: /** @type {any} */ ({ listPrsByLabel: async () => [] }), log: (message) => logged.push(message)
       });
 
       assert.equal(deps.maxAttempts, 2);
@@ -316,7 +317,8 @@ describe("worker against PostgreSQL", { skip }, () => {
       assert.equal((await deps.loadIssues()).length, 1);
 
       const skipped = await deps.execute({ issues: await deps.loadIssues(), attempt: 1, commit: null });
-      assert.deepEqual(skipped, { result: "skipped", reason: "no_tests" }, "a file outside lib/ has no tests");
+      assert.deepEqual(skipped, { result: "skipped", reason: "no_passing_build" }, "asks the shared checkout what can check the file");
+      assert.deepEqual(await deps.closePrs("why"), []);
 
       stop.abort();
       await deps.sleep(60_000); // returns at once: the worker is stopping

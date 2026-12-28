@@ -6,19 +6,22 @@ import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createPool, insertTasks, listTasks } from "../../src/shared/db.js";
 import { loadDatabaseUrl } from "../../src/shared/config.js";
+import { encryptSecret } from "../../src/shared/secretBox.js";
 
 /**
  * Test support, not a test: everything a real worker process needs to run without GitHub, SonarQube
- * or a Tirion account. A local bare git repository is the origin, `tirion` and `gh` on PATH are the
- * fakes of test/fixtures, and a job with queued tasks is written to the real PostgreSQL. The
- * command line at the bottom drives scripts/pull-the-plug.sh --fake.
+ * or a Tirion account. A local bare git repository stands in for github.com, `tirion` and `gh` on
+ * PATH and the SonarQube scanner are the fakes of test/fixtures, and a connected repository and a job
+ * with queued tasks are written to the real PostgreSQL, as the app writes them. The command line at the bottom drives scripts/pull-the-plug.sh --fake.
  */
 
 const FIXTURES = fileURLToPath(new URL("../fixtures/", import.meta.url));
 const TIRION_JSONL = path.join(FIXTURES, "tirion-sample.jsonl");
 export const FAKE_PROJECT_KEY = "fake_async";
-export const FAKE_REPO = "bot/async";
+export const FAKE_REPO = "bot/fake-world";
 const RULE = "javascript:S3504";
+const MASTER_KEY = "master-key-for-tests";
+export const FAKE_TOKENS = { github: "fake-github-token", sonar: "fake-sonar-token" };
 
 /**
  * @typedef {Object} FakeWorld
@@ -51,37 +54,38 @@ async function seedRepository(dir, count) {
   const files = [];
   await mkdir(path.join(dir, "lib"), { recursive: true });
   await mkdir(path.join(dir, "test"), { recursive: true });
-  await writeFile(path.join(dir, "package.json"), JSON.stringify({ name: "fake-async", version: "0.0.0", private: true }));
-  await writeFile(path.join(dir, ".gitignore"), "node_modules/\n.worktrees/\n");
+  await writeFile(path.join(dir, "package.json"), JSON.stringify({ name: "fake-async", version: "0.0.0", private: true, scripts: { test: "node --test" } }));
+  await writeFile(path.join(dir, ".gitignore"), "node_modules/\n");
   for (let n = 1; n <= count; n++) {
     files.push(`lib/f${n}.js`);
     await writeFile(path.join(dir, `lib/f${n}.js`), `var value = ${n};\nmodule.exports = value;\n`);
-    await writeFile(path.join(dir, `test/f${n}.js`), `const assert = require("node:assert");\nassert.equal(require("../lib/f${n}.js"), ${n});\n`);
+    await writeFile(path.join(dir, `test/f${n}.test.js`), `const assert = require("node:assert");\nassert.equal(require("../lib/f${n}.js"), ${n});\n`);
   }
   return files;
 }
 
 /**
- * The target repo needs `npx mocha <test file>` to work offline: a tiny `mocha` in node_modules/.bin
- * that requires each file it is given. The Executor links node_modules into every worktree.
- * @param {string} repoDir
+ * Connects the repository, as the app does.
+ * @param {import("pg").Pool} pool
  */
-async function installFakeMocha(repoDir) {
-  const bin = path.join(repoDir, "node_modules", ".bin");
-  await mkdir(bin, { recursive: true });
-  const script = path.join(bin, "mocha");
-  await writeFile(script, '#!/usr/bin/env node\nfor (const file of process.argv.slice(2)) require(require("node:path").resolve(file));\nconsole.log("fake mocha: ok");\n');
-  await chmod(script, 0o755);
+async function connect(pool) {
+  await pool.query(
+    `INSERT INTO connections (repo, branch, sonar_project_key, sonar_organization, github_token, sonar_token)
+     VALUES ($1, 'main', $2, 'fake-org', $3, $4)
+     ON CONFLICT (repo) DO UPDATE SET github_token = EXCLUDED.github_token, sonar_token = EXCLUDED.sonar_token`,
+    [FAKE_REPO, FAKE_PROJECT_KEY, encryptSecret(FAKE_TOKENS.github, MASTER_KEY), encryptSecret(FAKE_TOKENS.sonar, MASTER_KEY)]
+  );
 }
 
 /**
- * Builds the origin, one clone per worker, the fake programs, and a running job with one queued task per file.
- * @param {{ pool: import("pg").Pool, dir: string, taskCount?: number, workerIds?: string[], pushDelaySeconds?: number }} options
+ * Builds the origin, the fake programs, the connection, and a running job with one queued task per file.
+ * @param {{ pool: import("pg").Pool, dir: string, taskCount?: number, workerIds?: string[], pushDelaySeconds?: number, planned?: boolean }} options
+ *   planned false leaves the tasks to the Planner.
  *   pushDelaySeconds makes every push to the origin take that long (a post-receive hook sleeps), so a
  *   run can be killed while a task is at step "pushed".
  * @returns {Promise<FakeWorld>}
  */
-export async function createFakeWorld({ pool, dir, taskCount = 1, workerIds = ["worker-a"], pushDelaySeconds = 0 }) {
+export async function createFakeWorld({ pool, dir, taskCount = 1, workerIds = ["worker-a"], pushDelaySeconds = 0, planned = true }) {
   const originDir = path.join(dir, "origin.git");
   const seedDir = path.join(dir, "seed");
   await mkdir(seedDir, { recursive: true });
@@ -96,31 +100,23 @@ export async function createFakeWorld({ pool, dir, taskCount = 1, workerIds = ["
     await writeFile(hook, `#!/bin/sh\nsleep ${pushDelaySeconds}\n`);
     await chmod(hook, 0o755);
   }
-  for (const workerId of workerIds) {
-    const target = path.join(dir, workerId, "target");
-    await mkdir(path.dirname(target), { recursive: true });
-    git(["clone", originDir, target], dir);
-    await installFakeMocha(target);
-  }
   const binDir = path.join(dir, "bin");
   await mkdir(binDir, { recursive: true });
   await symlink(path.join(FIXTURES, "fake-tirion.js"), path.join(binDir, "tirion"));
   await symlink(path.join(FIXTURES, "fake-gh.js"), path.join(binDir, "gh"));
 
+  await connect(pool);
   const { rows } = await pool.query(
     `INSERT INTO jobs (repo, window_start, window_end, budget_usd, status)
      VALUES ($1, now(), now() + interval '8 hours', 10, 'running') RETURNING id`,
     [FAKE_REPO]
   );
   const jobId = rows[0].id;
-  await insertTasks(
-    pool,
-    jobId,
-    files.map((file, index) => ({
-      file,
-      issues: [{ issueKey: `fake-issue-${jobId}-${index + 1}`, rule: RULE, ruleName: "var should be replaced by let or const", message: "Replace this var.", line: 1 }]
-    }))
-  );
+  const tasks = files.map((file, index) => ({
+    file,
+    issues: [{ issueKey: `fake-issue-${jobId}-${index + 1}`, rule: RULE, ruleName: "var should be replaced by let or const", message: "Replace this var.", line: 1 }]
+  }));
+  if (planned) await insertTasks(pool, jobId, tasks);
   const taskIds = (await listTasks(pool, jobId)).map((task) => task.id);
   const world = { dir, originDir, jobId, taskIds, files, workerIds };
   await writeFile(path.join(dir, "world.json"), JSON.stringify(world));
@@ -165,14 +161,14 @@ export function workerEnv(world, workerId, { sonarPort, base = process.env, extr
     DATABASE_URL: loadDatabaseUrl(base),
     WORKER_ID: workerId,
     JOB_ID: world.jobId,
-    SONAR_TOKEN: "fake-sonar-token",
-    SONAR_ORGANIZATION: "fake-org",
-    SONAR_PROJECT_KEY: FAKE_PROJECT_KEY,
     SONAR_HOST_URL: `http://127.0.0.1:${sonarPort}`,
-    GITHUB_TOKEN: "fake-github-token",
-    GITHUB_REPO: FAKE_REPO,
-    GITHUB_OWNER: "bot",
-    TARGET_REPO_DIR: path.join(world.dir, workerId, "target"),
+    SONAR_SCANNER_BIN: path.join(FIXTURES, "fake-sonar-scanner.js"),
+    ENCRYPTION_MASTER_KEY: MASTER_KEY,
+    CHECKOUTS_DIR: path.join(world.dir, "checkouts"),
+    // git goes to the local origin instead of github.com.
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.${pathToFileURL(world.originDir)}.insteadOf`,
+    GIT_CONFIG_VALUE_0: `https://github.com/${FAKE_REPO}.git`,
     OMEGA_HARNESS_DIR: path.join(world.dir, workerId, "omega"),
     LEASE_SECONDS: "3",
     HEARTBEAT_MS: "500",
@@ -222,6 +218,7 @@ export async function removeFakeWorldRows(pool, world) {
   await pool.query("DELETE FROM task_issues WHERE job_id = $1", [world.jobId]);
   await pool.query("DELETE FROM tasks WHERE job_id = $1", [world.jobId]);
   await pool.query("DELETE FROM jobs WHERE id = $1", [world.jobId]);
+  await pool.query("DELETE FROM connections WHERE repo = $1", [FAKE_REPO]);
   await pool.query("DELETE FROM workers WHERE id = ANY($1::text[])", [world.workerIds]);
 }
 

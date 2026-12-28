@@ -7,7 +7,7 @@ import { definePrescanAgent } from "../agents/prescanAgent.js";
 import { sandboxFor } from "../sandbox/workspaceOnlyProvider.js";
 import { loadConfig } from "../shared/config.js";
 import { WORKER_ONLINE_SEC, createJob, createPool, listWorkers } from "../shared/db.js";
-import { BASE_BRANCH, createGithub } from "../shared/github.js";
+import { createGithub } from "../shared/github.js";
 import { createLogger } from "../shared/logger.js";
 import { redact } from "../shared/redact.js";
 import { createSonarClient, toBareRuleKey } from "../shared/sonar.js";
@@ -38,7 +38,6 @@ export const EXIT_OK = 0;
 export const EXIT_FAILED = 1;
 export const EXIT_USAGE = 2;
 
-const SONAR_WORKFLOW_PATH = ".github/workflows/sonar.yml";
 const REPO_FORMAT = /^[\w.-]+\/[\w.-]+$/;
 
 /**
@@ -124,19 +123,11 @@ export function parseSubmitArgs(argv) {
  * @property {import("../shared/config.js").Config} config
  * @property {import("../shared/db.js").Queryable} db
  * @property {ReturnType<typeof createSonarClient>} sonar
- * @property {Pick<ReturnType<typeof createGithub>, "assertOurFork" | "getRepoJson">} github
+ * @property {Pick<ReturnType<typeof createGithub>, "assertWritable">} github
  * @property {import("./safety.js").Rules} rules
  * @property {string} repoDir Checkout of the target repo, for the Planner dry run.
  * @property {() => Date} [now]
  */
-
-/**
- * @param {unknown} error
- * @returns {boolean}
- */
-function isNotFound(error) {
-  return /404|not found/i.test(error instanceof Error ? error.message : String(error));
-}
 
 /**
  * @param {unknown} error
@@ -151,59 +142,12 @@ function messageOf(error) {
  * @param {string} repo
  * @returns {Promise<CheckItem>}
  */
-async function checkFork(github, repo) {
+async function checkRepo(github, repo) {
+  const label = "Repository can be written to";
   try {
-    await github.assertOurFork(repo);
-    return item("PASS", "Target is a fork owned by us", repo);
+    await github.assertWritable(repo);
+    return item("PASS", label, repo);
   } catch (error) {
-    return item("FAIL", "Target is a fork owned by us", messageOf(error));
-  }
-}
-
-/**
- * @param {Pick<PrescanDeps, "github">["github"]} github
- * @param {string} repo
- * @returns {Promise<CheckItem>}
- */
-async function checkPush(github, repo) {
-  try {
-    const info = await github.getRepoJson(repo);
-    return info.permissions?.push === true
-      ? item("PASS", "Token can push to the fork")
-      : item("FAIL", "Token can push to the fork", "the token has no push permission (needs Contents and Pull requests write)");
-  } catch (error) {
-    return item("FAIL", "Token can push to the fork", messageOf(error));
-  }
-}
-
-/**
- * @param {Pick<PrescanDeps, "github">["github"]} github
- * @param {string} repo
- * @returns {Promise<CheckItem>}
- */
-async function checkActions(github, repo) {
-  try {
-    const info = await github.getRepoJson(repo, "/actions/permissions");
-    return info.enabled === true
-      ? item("PASS", "GitHub Actions is enabled on the fork")
-      : item("FAIL", "GitHub Actions is enabled on the fork", "Actions is off: forks start with it disabled (Actions tab, enable workflows)");
-  } catch (error) {
-    return item("FAIL", "GitHub Actions is enabled on the fork", messageOf(error));
-  }
-}
-
-/**
- * @param {Pick<PrescanDeps, "github">["github"]} github
- * @param {string} repo
- * @returns {Promise<CheckItem>}
- */
-async function checkWorkflow(github, repo) {
-  const label = `${SONAR_WORKFLOW_PATH} exists on ${BASE_BRANCH}`;
-  try {
-    await github.getRepoJson(repo, `/contents/${SONAR_WORKFLOW_PATH}?ref=${BASE_BRANCH}`);
-    return item("PASS", label);
-  } catch (error) {
-    if (isNotFound(error)) return item("WARN", label, "missing; copy it from deploy/target-ci/ (see deploy/target-ci/README.md)");
     return item("FAIL", label, messageOf(error));
   }
 }
@@ -219,7 +163,7 @@ async function checkGithub({ github, config }, repo) {
   if (repo !== config.github.targetRepo) {
     items.push(item("FAIL", "Repo matches GITHUB_REPO", `workers use ${config.github.targetRepo}, not ${repo}`));
   }
-  items.push(await checkFork(github, repo), await checkPush(github, repo), await checkActions(github, repo), await checkWorkflow(github, repo));
+  items.push(await checkRepo(github, repo));
   return items;
 }
 
@@ -229,23 +173,9 @@ async function checkGithub({ github, config }, repo) {
  * @returns {Promise<CheckItem>}
  */
 async function checkAnalysis(sonar, projectKey) {
-  const label = `SonarQube has an analysis of ${BASE_BRANCH}`;
-  const analyses = await sonar.projectAnalyses({ projectKey, branch: BASE_BRANCH });
-  return analyses.length > 0
-    ? item("PASS", label, `${analyses.length} analyses`)
-    : item("FAIL", label, `none yet; run the Sonar workflow on ${BASE_BRANCH} first`);
-}
-
-/**
- * SonarQube has no read-only API for this setting, so it is always a reminder.
- * @returns {CheckItem}
- */
-function automaticAnalysisReminder() {
-  return item(
-    "WARN",
-    "Automatic Analysis",
-    "cannot be read through the API — confirm it is OFF in SonarQube Cloud (Administration > Analysis Method), or CI analyses will be rejected"
-  );
+  const label = "SonarQube has analysed the main branch";
+  const analyses = await sonar.projectAnalyses({ projectKey });
+  return analyses.length > 0 ? item("PASS", label, `${analyses.length} analyses`) : item("WARN", label, "not yet; the server scans it when the shift starts");
 }
 
 /**
@@ -263,8 +193,7 @@ async function checkSonar(sonar, projectKey) {
     return [
       item("PASS", label),
       item("PASS", "SonarQube project exists", projectKey),
-      await checkAnalysis(sonar, projectKey),
-      automaticAnalysisReminder()
+      await checkAnalysis(sonar, projectKey)
     ];
   } catch (error) {
     return [item("FAIL", "SonarQube is reachable", messageOf(error))];
@@ -316,7 +245,7 @@ function workerItem(worker) {
 async function checkWorkers(db) {
   try {
     const online = (await listWorkers(db)).filter((worker) => worker.age_sec < WORKER_ONLINE_SEC);
-    if (online.length === 0) return [item("FAIL", "Workers online", `none seen in the last ${WORKER_ONLINE_SEC} s; start one with npm run worker`)];
+    if (online.length === 0) return [item("FAIL", "Workers online", `none seen in the last ${WORKER_ONLINE_SEC} s; start them with npm run workers`)];
     const items = online.map(workerItem);
     if (online.length === 1) items.push(item("WARN", "Two workers share the work", "only one is online, so a machine failure has no takeover"));
     return items;
@@ -400,7 +329,7 @@ export async function runPrescan(deps, args) {
 async function runAsAgent(config, args, { fetch, ghEnv, harnessDir = ".omega/prescan", now }, logger) {
   const rules = await loadRules();
   const sonar = createSonarClient({ ...config.sonar, fetch });
-  const github = createGithub({ token: config.github.token, owner: config.github.owner, env: ghEnv });
+  const github = createGithub({ ...config.github, repo: config.github.targetRepo, env: ghEnv });
   const pool = createPool(config.databaseUrl);
   try {
     const rootDir = path.resolve(harnessDir);

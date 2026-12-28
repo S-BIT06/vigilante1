@@ -14,11 +14,13 @@ export const config = {
   appBaseUrl: (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/$/, ''),
   apiBaseUrl: (process.env.API_BASE_URL || 'http://localhost:3001').replace(/\/$/, ''),
   databasePath: process.env.DATABASE_PATH || path.resolve(process.cwd(), 'data/vigilante.db'),
-  workspacesDir: process.env.WORKSPACES_DIR || path.resolve(process.cwd(), 'workspaces'),
   sessionSecret: process.env.SESSION_SECRET || ephemeralSecret,
   encryptionMasterKey:
     process.env.ENCRYPTION_MASTER_KEY ||
     crypto.createHash('sha256').update(process.env.SESSION_SECRET || 'vigilante-dev-master-key').digest('hex'),
+  /** The server reads saved keys with the same value, so shifts need it set and not made up here. */
+  encryptionKeyIsSet: Boolean(process.env.ENCRYPTION_MASTER_KEY),
+  sonarHostUrl: (process.env.SONAR_HOST_URL || 'https://sonarcloud.io').replace(/\/+$/, ''),
   githubClientId: process.env.GITHUB_CLIENT_ID || '',
   githubClientSecret: process.env.GITHUB_CLIENT_SECRET || '',
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',

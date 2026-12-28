@@ -7,6 +7,8 @@ import { loadDatabaseUrl } from "../src/shared/config.js";
 import { createPool, markIssuesVerified } from "../src/shared/db.js";
 import { migrate } from "../src/shared/migrate.js";
 import { EXIT_FAILED, EXIT_OK, EXIT_RETRYABLE, EXIT_USAGE, main } from "../src/worker/verifyOneCli.js";
+import { RetryLater } from "../src/shared/retryLater.js";
+import { fakeTargetRepo } from "./support/fakeTargetRepo.js";
 
 const CLI_PATH = fileURLToPath(new URL("../src/worker/verifyOneCli.js", import.meta.url));
 const GITHUB_TOKEN = "ghp_" + "e".repeat(36);
@@ -180,22 +182,25 @@ describe("worker/verifyOneCli main with a database", { skip }, () => {
    */
   function wiring({ seen, prResult = "opened" }) {
     return {
+      targetRepo: fakeTargetRepo(),
       findWorktree: async (args) => {
         seen.worktree = args;
         return "/repo/.worktrees/task-1-t1";
       },
-      createVerifier: ({ pool: p, task, ticket }) => {
+      createVerifier: ({ pool: p, task, ticket, checksFor }) => {
         seen.verifierTask = { id: task.id, ticket };
         return /** @type {any} */ ({
           projectKey: "proj",
-          sonar: {},
+          sonar: { qualityGateStatus: async () => ({ status: "OK", conditions: [] }), searchIssues: async () => [] },
           env: {},
-          testCommandFor: async () => "npx mocha",
-          runTests: async () => ({ exitCode: 0, timedOut: false, output: "" }),
+          checksFor,
+          runCommand: async () => ({ exitCode: 0, timedOut: false, output: "" }),
+          checkRules: async () => ({ S3504: { before: [10, 40, 99], after: [99] } }),
+          scanPullRequest: async (/** @type {any} */ args) => {
+            seen.scan = args;
+          },
           markIssuesVerified: (/** @type {any} */ args) => markIssuesVerified(p, args),
-          removeWorktree: async () => {},
-          now: () => 0,
-          sleep: async () => {}
+          removeWorktree: async () => {}
         });
       },
       createOpenPr: ({ pool: p, task, ticket }) => {
@@ -205,10 +210,14 @@ describe("worker/verifyOneCli main with a database", { skip }, () => {
           sonarHostUrl: "https://sonarcloud.io",
           projectKey: "proj",
           workerId: "worker-test",
+          maxOpenPrs: 10,
           github: {
             listPrsByLabel: async () => [],
+            countOpenPrs: async () => 0,
             createDraftPr: async () => ({ repo: "bot/async", number: 5, url: "https://github.com/bot/async/pull/5", isDraft: true, headRefName: "fix/task-1-t1", createdAt: "" }),
-            markReady: async () => {},
+            updatePr: async (/** @type {any} */ args) => {
+              seen.edit = args;
+            },
             closePr: async () => {}
           },
           diffStat: async () => ({ added: 1, deleted: 1 }),
@@ -221,10 +230,9 @@ describe("worker/verifyOneCli main with a database", { skip }, () => {
   }
 
   /**
-   * Runs the CLI with the real `verify`: it passes (tests ok and a sonar that has everything), or
-   * fails at the tests step.
+   * Runs the CLI with the real `verify`: everything passes, the tests fail, or the scan has to wait.
    * @param {string} taskId
-   * @param {"pass" | "tests_fail"} mode
+   * @param {"pass"|"tests_fail"|"scan_waits"} mode
    * @param {any} seen
    * @param {"opened"|"fenced"} [prResult]
    */
@@ -240,28 +248,16 @@ describe("worker/verifyOneCli main with a database", { skip }, () => {
       ...base,
       createVerifier: (args) => {
         const deps = createVerifier(args);
-        if (mode === "tests_fail") {
-          deps.runTests = async () => ({ exitCode: 1, timedOut: false, output: "  1 failing\n  boom" });
-          return deps;
+        if (mode === "tests_fail") deps.runCommand = async () => ({ exitCode: 1, timedOut: false, output: "  1 failing\n  boom" });
+        if (mode === "scan_waits") {
+          deps.scanPullRequest = async () => {
+            throw new RetryLater("analysis_timeout", "SonarQube is slow");
+          };
         }
-        deps.sonar = fakeSonar(args.task.id);
         return deps;
       }
     });
     return { code, out: out.text(), err: err.text() };
-  }
-
-  /**
-   * A SonarQube with the commit analysed, a good gate and no issues anywhere.
-   * @param {string|number} _taskId
-   */
-  function fakeSonar(_taskId) {
-    return {
-      projectAnalyses: async () => [{ key: "a", date: "", revision: COMMIT }],
-      qualityGateStatus: async () => ({ status: "OK", conditions: [] }),
-      searchIssues: async () => [],
-      ceActivity: async () => []
-    };
   }
 
   it("verifies, marks the issues, opens one PR, and records it on the task", async () => {
@@ -273,6 +269,8 @@ describe("worker/verifyOneCli main with a database", { skip }, () => {
     assert.deepEqual(JSON.parse(out), { result: "pass", pr: { number: 5, url: "https://github.com/bot/async/pull/5" }, pr_result: "opened", closed: [] });
     assert.equal(seen.worktree.branch, "fix/task-1-t1");
     assert.equal(seen.worktree.commit, COMMIT);
+    assert.deepEqual(seen.scan, { commit: COMMIT, pullRequest: { number: 5, branch: "fix/task-1-t1", base: "main" } });
+    assert.deepEqual([seen.edit.number, seen.edit.untested], [5, false]);
 
     const task = (await pool.query("SELECT status, step, pr_url, owner FROM tasks WHERE id = $1", [taskId])).rows[0];
     assert.deepEqual(task, { status: "done", step: "pr_open", pr_url: "https://github.com/bot/async/pull/5", owner: "worker-test" });
@@ -289,29 +287,11 @@ describe("worker/verifyOneCli main with a database", { skip }, () => {
     assert.deepEqual(task, { status: "running", step: "verifying", reason: "tests_failed", error: "  1 failing\n  boom", pr_url: null });
   });
 
-  it("returns the retryable code when SonarQube never analyses the commit", async () => {
+  it("returns the retryable code when SonarQube is not ready", async () => {
     const taskId = await createTask({ file: "lib/retry.js" });
-    const out = capture();
-    const base = wiring({ seen: {} });
-    const createVerifier = /** @type {NonNullable<typeof base.createVerifier>} */ (base.createVerifier);
-    const code = await main(["--task", taskId], {
-      env: validEnv({ DATABASE_URL: /** @type {string} */ (databaseUrl) }),
-      stdout: out.stream,
-      stderr: capture().stream,
-      ...base,
-      createVerifier: (args) => {
-        const deps = createVerifier(args);
-        deps.sonar = { ...fakeSonar(args.task.id), projectAnalyses: async () => [{ key: "a", date: "", revision: "0".repeat(40) }] };
-        deps.analysisTimeoutMs = 1;
-        deps.now = (() => {
-          let t = 0;
-          return () => (t += 1);
-        })();
-        return deps;
-      }
-    });
+    const { code, out } = await runCli(taskId, "scan_waits", {});
     assert.equal(code, EXIT_RETRYABLE);
-    assert.deepEqual(JSON.parse(out.text()), { result: "retryable", reason: "analysis_timeout" });
+    assert.deepEqual(JSON.parse(out), { result: "retryable", reason: "analysis_timeout" });
   });
 
   it("reports a fenced write when the PR step finds the ticket stale", async () => {

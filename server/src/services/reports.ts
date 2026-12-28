@@ -5,6 +5,8 @@ export interface ReportTaskRecord {
   filePath: string;
   sonarRule: string;
   sonarMessage: string;
+  /** The keys of the file's issues, separated by commas. */
+  sonarIssueKey: string;
   status: string;
   attemptCount: number;
   crashRecoveryCount: number;
@@ -18,6 +20,7 @@ export interface ReportTaskRecord {
 
 export interface ReportPrRecord {
   id: string;
+  taskId: string;
   title: string;
   status: string;
   githubUrl: string | null;
@@ -61,6 +64,10 @@ export interface MorningReportSummary {
   }>;
 }
 
+function countIssues(tasks: ReportTaskRecord[]): number {
+  return tasks.reduce((sum, t) => sum + t.sonarIssueKey.split(',').filter(Boolean).length, 0);
+}
+
 export function buildMorningReport(params: {
   shiftId: string;
   repoFullName: string;
@@ -73,18 +80,17 @@ export function buildMorningReport(params: {
   prs: ReportPrRecord[];
   secretsToRedact?: string[];
 }): { summary: MorningReportSummary; markdown: string } {
-  const prByTask = new Map<string, ReportPrRecord>();
-  for (const pr of params.prs) {
-    prByTask.set(pr.id, pr);
-  }
-
+  const prByTask = new Map(params.prs.map((pr) => [pr.taskId, pr]));
   // Order failures, skips, pauses and takeovers FIRST
   const attentionTasks = params.tasks.filter(
     (t) => t.status === 'needs_you' || t.status === 'skipped' || t.status === 'queued' || t.status === 'fixing' || t.status === 'verifying',
   );
   const doneTasks = params.tasks.filter((t) => t.status === 'done');
 
-  const verifiedFixedOnBranchCount = doneTasks.filter((t) => t.issueGone && t.qualityGateStatus === 'OK').length;
+  const verifiedFixedOnBranchCount = countIssues(
+    doneTasks.filter((t) => t.issueGone && t.qualityGateStatus === 'OK'),
+  );
+  const beforeIssueCount = countIssues(params.tasks);
   const mergedCount = params.prs.filter((p) => p.status === 'merged').length;
   const totalCostUsd = Number(params.tasks.reduce((acc, t) => acc + t.costUsd, 0).toFixed(4));
   const totalTokensUsed = params.tasks.reduce((acc, t) => acc + t.tokensUsed, 0);
@@ -105,10 +111,10 @@ export function buildMorningReport(params: {
     skippedCount: params.tasks.filter((t) => t.status === 'skipped').length,
     doneCount: doneTasks.length,
     retriedOrTakeoverCount,
-    beforeIssueCount: params.tasks.length,
+    beforeIssueCount,
     verifiedFixedOnBranchCount,
     mergedCount,
-    afterBranchIssueCount: Math.max(0, params.tasks.length - verifiedFixedOnBranchCount),
+    afterBranchIssueCount: Math.max(0, beforeIssueCount - verifiedFixedOnBranchCount),
     totalCostUsd,
     totalTokensUsed,
     attentionFirst: attentionTasks.map((t) => ({
@@ -116,11 +122,11 @@ export function buildMorningReport(params: {
       status: t.status,
       filePath: t.filePath,
       sonarRule: t.sonarRule,
-      reason: t.failureReason || 'Paused or awaiting review.',
-      userActionHint: t.userActionHint || 'Inspect task details and decide whether to adjust policy or retry.',
+      reason: t.failureReason || 'The shift ended before this file was finished.',
+      userActionHint: t.userActionHint || 'It is picked up in the next shift.',
     })),
     successes: doneTasks.map((t) => {
-      const pr = params.prs.find((p) => p.branchName.includes(t.id.slice(0, 8)));
+      const pr = prByTask.get(t.id);
       return {
         taskId: t.id,
         filePath: t.filePath,
