@@ -73,7 +73,7 @@ trap 'systemctl start "${SERVICES[@]}" || true; echo "The update did not finish.
 
 echo "[2/6] Building the app..."
 # The packages bring their own binaries, so no compiler is needed.
-as_vigilante npm ci --ignore-scripts --no-audit --no-fund --silent
+as_vigilante npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
 BUILD_LOG="$(mktemp)"
 as_vigilante npm run build >"$BUILD_LOG" 2>&1 || { tail -n 25 "$BUILD_LOG" >&2; false; }
 rm -f "$BUILD_LOG"
@@ -140,7 +140,7 @@ done
 find "$APP_DIR/engine" -maxdepth 1 -type f ! -name .env -exec install -o "$VIGILANTE_USER" -g "$VIGILANTE_USER" -m 644 -t "$ENGINE_DIR" {} +
 install -d -o "$VIGILANTE_USER" -g "$VIGILANTE_USER" "$ENGINE_DIR/runs"
 cd "$ENGINE_DIR"
-as_vigilante npm ci --omit=dev --no-audit --no-fund --silent
+as_vigilante npm ci --omit=dev --no-audit --no-fund --loglevel=error
 as_vigilante npm run migrate --silent
 install -m 644 -t /etc/systemd/system deploy/systemd/vigilante-*.service deploy/systemd/vigilante-chaos.timer
 systemctl daemon-reload
