@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Vigilante: Mission control for an overnight debugging agent.">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD07B"/><stop offset=".6" stop-color="#D4A24C"/><stop offset="1" stop-color="#8F703B"/></linearGradient>
+    <linearGradient id="rule" x1="0" x2="1"><stop offset="0" stop-color="#D4A24C"/><stop offset="1" stop-color="#D4A24C" stop-opacity="0"/></linearGradient>
+    <radialGradient id="glow"><stop offset="0" stop-color="#D4A24C" stop-opacity=".17"/><stop offset="1" stop-color="#D4A24C" stop-opacity="0"/></radialGradient>
+  </defs>
+  <style>
+    .t{animation:tw 5s ease-in-out infinite} .b{animation-delay:-1.7s} .c{animation-delay:-3.3s}
+    .rock{animation:rock 7s ease-in-out infinite;transform-origin:0 -58px}
+    .blink{animation:blink 6s infinite;transform-origin:0 -16px}
+    .spin{animation:spin 24s linear infinite;transform-origin:0 0}
+    @keyframes tw{50%{opacity:.25}}
+    @keyframes rock{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+    @keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.08)}}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+  <rect x=".75" y=".75" width="1198.5" height="298.5" rx="16" fill="#09090B" stroke="#3F3421" stroke-width="1.5"/>
+  <g fill="#F5F2EB"><circle cx="677" cy="30" r="1" class="t a" opacity=".5"/><circle cx="788" cy="44" r="1.4" class="t c" opacity=".5"/><circle cx="821" cy="45" r="1.4" class="t b" opacity=".5"/><circle cx="1087" cy="97" r="1" class="t b" opacity=".5"/><circle cx="311" cy="76" r="1.4" class="t b" opacity=".5"/><circle cx="1159" cy="161" r="1" class="t b" opacity=".5"/><circle cx="1156" cy="47" r="1.4" class="t c" opacity=".5"/><circle cx="840" cy="54" r="1" class="t c" opacity=".5"/><circle cx="879" cy="251" r="1" class="t b" opacity=".5"/><circle cx="588" cy="224" r="1" class="t b" opacity=".5"/><circle cx="53" cy="95" r="1" class="t a" opacity=".5"/><circle cx="1077" cy="127" r="1" class="t a" opacity=".5"/><circle cx="837" cy="185" r="0.8" class="t c" opacity=".5"/><circle cx="440" cy="52" r="0.8" class="t b" opacity=".5"/><circle cx="906" cy="107" r="0.8" class="t c" opacity=".5"/><circle cx="493" cy="126" r="1.4" class="t b" opacity=".5"/><circle cx="114" cy="220" r="1.4" class="t b" opacity=".5"/><circle cx="335" cy="124" r="1.4" class="t b" opacity=".5"/><circle cx="866" cy="26" r="0.8" class="t c" opacity=".5"/><circle cx="451" cy="161" r="1" class="t c" opacity=".5"/><circle cx="1149" cy="280" r="1.4" class="t b" opacity=".5"/><circle cx="374" cy="151" r="1.4" class="t a" opacity=".5"/><circle cx="378" cy="208" r="1" class="t a" opacity=".5"/><circle cx="820" cy="204" r="0.8" class="t a" opacity=".5"/><circle cx="733" cy="36" r="0.8" class="t b" opacity=".5"/><circle cx="897" cy="23" r="1.4" class="t a" opacity=".5"/><circle cx="483" cy="251" r="0.8" class="t b" opacity=".5"/><circle cx="387" cy="230" r="1" class="t a" opacity=".5"/><circle cx="1039" cy="44" r="1.4" class="t a" opacity=".5"/><circle cx="834" cy="162" r="1" class="t c" opacity=".5"/><circle cx="971" cy="26" r="1" class="t a" opacity=".5"/><circle cx="447" cy="201" r="1.4" class="t b" opacity=".5"/><circle cx="858" cy="278" r="0.8" class="t c" opacity=".5"/><circle cx="180" cy="165" r="1" class="t c" opacity=".5"/><circle cx="1086" cy="36" r="1.4" class="t b" opacity=".5"/><circle cx="129" cy="149" r="0.8" class="t a" opacity=".5"/><circle cx="980" cy="115" r="1.4" class="t c" opacity=".5"/><circle cx="78" cy="264" r="0.8" class="t a" opacity=".5"/><circle cx="386" cy="119" r="0.8" class="t b" opacity=".5"/><circle cx="326" cy="151" r="1" class="t b" opacity=".5"/><circle cx="293" cy="48" r="1" class="t a" opacity=".5"/><circle cx="694" cy="133" r="1" class="t a" opacity=".5"/><circle cx="690" cy="250" r="0.8" class="t b" opacity=".5"/><circle cx="614" cy="29" r="1.4" class="t b" opacity=".5"/><circle cx="651" cy="169" r="1.4" class="t c" opacity=".5"/><circle cx="706" cy="170" r="1" class="t b" opacity=".5"/></g>
+  <circle cx="985" cy="150" r="230" fill="url(#glow)"/>
+  <text x="72" y="86" fill="#D4A24C" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="600" letter-spacing="3" xml:space="preserve">DASHBOARD EDITION</text>
+  <text x="68" y="164" fill="#F5F2EB" font-family="Georgia,'Times New Roman',serif" font-size="76">Vigilante</text>
+  <rect x="72" y="190" width="420" height="2" fill="url(#rule)"/>
+  <text x="72" y="232" fill="#B8B3A8" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="23">Mission control for an overnight debugging agent.</text>
+  <g transform="translate(985 150)">
+      <g fill="none" stroke="#D4A24C" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-82 -88 C-60 -66 -30 -62 0 -62 C30 -62 60 -66 82 -88 C94 -40 92 10 74 44 C56 78 26 92 0 96 C-26 92 -56 78 -74 44 C-92 10 -94 -40 -82 -88Z" fill="#111113"/>
+      <circle cx="-36" cy="-16" r="30"/><circle cx="36" cy="-16" r="30"/>
+      <path d="M-10 14 L0 32 L10 14Z" fill="#D4A24C"/>
+      <path d="M-26 54 q8 9 16 0 M10 54 q8 9 16 0 M-8 72 q8 9 16 0" stroke-width="1.8"/></g>
+      <g class="blink" fill="#FFD07B"><circle cx="-36" cy="-16" r="13"/><circle cx="36" cy="-16" r="13"/></g>
+  </g>
+</svg>
