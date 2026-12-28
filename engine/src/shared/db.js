@@ -97,7 +97,11 @@ export const UPDATABLE_TASK_COLUMNS = Object.freeze([
  * @returns {import("pg").Pool}
  */
 export function createPool(connectionString, options = {}) {
-  return new pg.Pool({ connectionString, ...options });
+  const pool = new pg.Pool({ connectionString, ...options });
+  // An idle connection that breaks is reported here, and without a listener that ends the process. The
+  // pool has already dropped it, and the next query opens a new one.
+  pool.on("error", () => {});
+  return pool;
 }
 
 /**

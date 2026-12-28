@@ -153,13 +153,14 @@ describe("worker/sonarScan scanPullRequest", () => {
 });
 
 describe("worker/sonarScan ensureBaseAnalysis", () => {
-  it("does nothing when SonarQube knows the commit", async () => {
+  it("scans a commit that only another scanner has seen, and then leaves it alone", async () => {
     /** @type {any[]} */
     const analyses = [];
     await withScanner(async ({ fix, scanner, scans }) => {
       analyses.push({ key: "k", date: "", revision: fix });
+      assert.equal(await scanner.ensureBaseAnalysis(), "scanned");
       assert.equal(await scanner.ensureBaseAnalysis(async () => assert.fail("nothing to prepare")), "known");
-      assert.deepEqual(await scans(), []);
+      assert.equal((await scans()).length, 1);
     }, { projectAnalyses: async () => analyses });
   });
 

@@ -1,5 +1,5 @@
 // @ts-check
-import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { SonarError, trimTrailingSlashes } from "../shared/sonar.js";
@@ -94,6 +94,8 @@ export function createScanner({
 }) {
   const repoDir = path.resolve(config.targetRepoDir);
   const scanDir = `${repoDir}-scan-${config.workerId}`;
+  /** Holds the base commit this server scanned last. */
+  const ownScanFile = path.join(scanDir, ".git", "vigilante-base-scan");
   const { targetProjectKey: projectKey, organization, hostUrl, token } = config.sonar;
 
   /**
@@ -208,6 +210,8 @@ export function createScanner({
 
   /**
    * Makes sure SonarQube knows the issues of the checkout's commit on the base branch, and scans it when not.
+   * Only a scan of this server counts: another scanner can miss issues that this one finds, and they
+   * would then count as new on every pull request.
    * @param {() => Promise<unknown>} [beforeScan] Called only when a scan is needed, to install packages for example.
    * @returns {Promise<"known"|"scanned"|"automatic">}
    */
@@ -222,12 +226,14 @@ export function createScanner({
       if (error instanceof SonarError && error.status === 404) return [];
       throw error;
     });
-    if (analyses.some((analysis) => analysis.revision === commit)) return "known";
+    const ownScan = await readFile(ownScanFile, "utf8").catch(() => "");
+    if (ownScan === commit && analyses.some((analysis) => analysis.revision === commit)) return "known";
     await beforeScan?.();
     log?.("sonar scan", { commit, branch: base });
     const result = await upload({ commit, branch: base });
     if ("taskId" in result) {
       await waitForReport(result.taskId);
+      await writeFile(ownScanFile, commit);
       return "scanned";
     }
     if (analyses.length === 0) throw tookTooLong("SonarQube scans this project itself and has not finished its first analysis yet");
