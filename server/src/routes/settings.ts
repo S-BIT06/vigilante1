@@ -28,7 +28,7 @@ const HELP_ARTICLES = [
     id: 'stop-safely',
     title: 'Stopping a shift, and restarts',
     category: 'Night Shifts',
-    body: 'Shifts run on your server, so you can turn off your PC. "Stop the shift" lets the server finish the step it is on. If the server restarts, it goes on from the last finished step.',
+    body: 'Shifts run on your server, so you can turn off your PC. "Stop the shift" lets the server finish the step it is on. If the server crashes or restarts, it goes on from the last finished step.',
   },
   {
     id: 'developer-mode',

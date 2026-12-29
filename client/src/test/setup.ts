@@ -26,3 +26,7 @@ if (!globalThis.IntersectionObserver) {
     thresholds = [];
   } as unknown as typeof IntersectionObserver;
 }
+
+// jsdom has no video player
+HTMLMediaElement.prototype.play = () => Promise.resolve();
+HTMLMediaElement.prototype.pause = () => {};
