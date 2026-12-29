@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, KeyRound, Lock, RotateCcw, Trash2 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { Field, Notice } from '../components/ui/Field';
+import { PageHead } from '../components/ui/PageHead';
 import { StatePanel } from '../components/ui/StatePanel';
 
 type SlotKey = 'llm_tirion_1' | 'llm_tirion_2' | 'llm_omega_1' | 'llm_omega_2';
@@ -22,22 +23,10 @@ interface MetricsData {
 }
 
 const SLOT_LABELS: Record<SlotKey, { title: string; subtitle: string }> = {
-  llm_tirion_1: {
-    title: 'Tirion · Attempt 1',
-    subtitle: 'Primary code-editing model on the initial fix attempt.',
-  },
-  llm_tirion_2: {
-    title: 'Tirion · Repair Attempt 2',
-    subtitle: 'Escalated repair model used only if Attempt 1 fails tests or quality gate.',
-  },
-  llm_omega_1: {
-    title: 'Omega · Attempt 1',
-    subtitle: 'Primary planning and verification orchestrator model.',
-  },
-  llm_omega_2: {
-    title: 'Omega · Repair Attempt 2',
-    subtitle: 'Escalated planner model for retry diagnostics.',
-  },
+  llm_tirion_1: { title: 'Fixing, first try', subtitle: 'Changes the code.' },
+  llm_tirion_2: { title: 'Fixing, second try', subtitle: 'Used only when the first try did not pass the checks.' },
+  llm_omega_1: { title: 'Planning', subtitle: 'Decides what to work on, and checks the result.' },
+  llm_omega_2: { title: 'Planning, second try', subtitle: 'Looks at what went wrong the first time.' },
 };
 
 export const DeveloperModePage: React.FC = () => {
@@ -50,6 +39,7 @@ export const DeveloperModePage: React.FC = () => {
   >({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
 
   const loadConfig = useCallback(async () => {
@@ -67,7 +57,7 @@ export const DeveloperModePage: React.FC = () => {
       setSlots(cfgRes.slots);
       setMetrics(metRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load developer mode config.');
+      setError(err instanceof Error ? err.message : 'The models could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -79,25 +69,12 @@ export const DeveloperModePage: React.FC = () => {
 
   if (!user?.developerModeEnabled) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-        <div className="surface p-8 text-center">
-          <div className="rounded mx-auto flex h-12 w-12 items-center justify-center border border-line bg-page">
-            <Lock className="h-5 w-5 text-gold" />
-          </div>
-          <h1 className="page-title">
-            Developer Mode is Off
-          </h1>
-          <p className="mt-2 text-sm text-soft">
-            Developer Mode lets you customize separate Attempt 1 and Repair Attempt 2 models for
-            Tirion and Omega. Enable it in Settings after re-verifying your password.
-          </p>
-          <Link
-            to="/settings"
-            className="btn btn-gold mt-6"
-          >
-            Go to Settings to Unlock
+      <div className="page">
+        <PageHead title="Developer mode is off" text="It lets you try other models, and shows what each model costs and how well each rule works.">
+          <Link to="/settings" className="btn btn-gold">
+            Turn it on in the settings
           </Link>
-        </div>
+        </PageHead>
       </div>
     );
   }
@@ -138,7 +115,7 @@ export const DeveloperModePage: React.FC = () => {
     } catch (err) {
       setTestResults((prev) => ({
         ...prev,
-        [slot]: { ok: false, message: err instanceof Error ? err.message : 'Test failed.' },
+        [slot]: { ok: false, message: err instanceof Error ? err.message : 'The test did not work.' },
       }));
     }
   };
@@ -147,7 +124,7 @@ export const DeveloperModePage: React.FC = () => {
     if (!slots) return;
     const cfg = slots[slot];
     setBanner(null);
-    setError(null);
+    setSaveError(null);
     try {
       const res = await apiRequest<{ last4: string }>('/api/developer-mode/config', {
         method: 'PUT',
@@ -160,246 +137,149 @@ export const DeveloperModePage: React.FC = () => {
         }),
       });
       setDraftKeys((prev) => ({ ...prev, [slot]: '' }));
-      setBanner(`${SLOT_LABELS[slot].title} saved (••••${res.last4}). Applies from the next night.`);
+      setBanner(`"${SLOT_LABELS[slot].title}" is saved with the key that ends in ${res.last4}.`);
       await loadConfig();
     } catch (err) {
       setTestResults((prev) => ({
         ...prev,
-        [slot]: { ok: false, message: err instanceof Error ? err.message : 'Save failed.' },
+        [slot]: { ok: false, message: err instanceof Error ? err.message : 'It could not be saved.' },
       }));
     }
   };
 
-  const handleRemoveKey = async (slot: SlotKey) => {
-    await apiRequest(`/api/developer-mode/keys/${slot}`, { method: 'DELETE' });
-    setBanner(`Removed API key from ${SLOT_LABELS[slot].title}.`);
-    await loadConfig();
+  const attempt = async (what: () => Promise<unknown>, done: string) => {
+    setBanner(null);
+    setSaveError(null);
+    try {
+      await what();
+      setBanner(done);
+      await loadConfig();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'That could not be saved.');
+    }
   };
-
-  const handleResetDefaults = async () => {
-    await apiRequest('/api/developer-mode/reset', { method: 'POST', body: '{}' });
-    await refreshSession();
-    setBanner('All Tirion and Omega model overrides reset to default.');
-    await loadConfig();
-  };
+  const handleRemoveKey = (slot: SlotKey) =>
+    attempt(() => apiRequest(`/api/developer-mode/keys/${slot}`, { method: 'DELETE' }), `The key for "${SLOT_LABELS[slot].title}" is removed.`);
+  const handleResetDefaults = () =>
+    attempt(async () => {
+      await apiRequest('/api/developer-mode/reset', { method: 'POST', body: '{}' });
+      await refreshSession();
+    }, 'Everything is set back.');
 
   return (
     <div className="page">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="page-title">
-            Developer Mode
-          </h1>
-          <p className="mt-1 text-xs text-soft">
-            Shifts use the models signed in on your server, not these keys. Keys are encrypted at rest and never shown again.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={handleResetDefaults}
-          className="btn btn-quiet"
-        >
-          <RotateCcw className="h-3.5 w-3.5 text-gold" /> Reset to default
+      <PageHead title="Developer mode" text="Try other models here. Shifts use the models that are signed in on your server, not these keys.">
+        <button type="button" onClick={() => void handleResetDefaults()} className="btn btn-quiet">
+          Set everything back
         </button>
-      </div>
+      </PageHead>
 
-      {banner && (
-        <div role="status" className="rounded mb-5 border border-fill/40 bg-fill/10 px-4 py-3 text-xs text-gold">
-          {banner}
+      {(banner || saveError) && (
+        <div className="mb-8">
+          <Notice kind={saveError ? 'need' : 'ok'}>{saveError ?? banner}</Notice>
         </div>
       )}
 
-      <StatePanel loading={loading} error={error} onRetry={loadConfig}>
+      <StatePanel loading={loading && !slots} error={error} onRetry={loadConfig}>
         {slots && (
-          <div className="space-y-6">
-            <div className="grid gap-6 lg:grid-cols-2">
-              {(Object.keys(SLOT_LABELS) as SlotKey[]).map((slotKey) => {
-                const cfg = slots[slotKey];
-                const test = testResults[slotKey];
-                const hasCustomUrl = Boolean(cfg.customEndpoint?.trim());
-                return (
-                  <section key={slotKey} className="surface space-y-4 p-6">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h2 className="font-title text-base font-semibold text-ink">
-                          {SLOT_LABELS[slotKey].title}
-                        </h2>
-                        <p className="mt-0.5 text-xs text-soft">
-                          {SLOT_LABELS[slotKey].subtitle}
-                        </p>
-                      </div>
-                      {cfg.hasKey && (
-                        <span className="rounded flex items-center gap-1 border border-fill/40 bg-fill/10 px-2 py-0.5 tabular-nums text-xs text-gold">
-                          <KeyRound className="h-3 w-3" /> ••••{cfg.last4}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="block tabular-nums text-xs text-soft">
-                          Provider
-                        </label>
-                        <select
-                          value={cfg.provider}
-                          onChange={(e) => updateSlotField(slotKey, 'provider', e.target.value)}
-                          className="rounded mt-1 w-full border border-line bg-page px-3 py-2 text-xs text-ink"
-                        >
-                          <option value="openai">OpenAI</option>
-                          <option value="anthropic">Anthropic</option>
-                          <option value="gemini">Google Gemini</option>
-                          <option value="custom">Custom OpenAI-Compatible</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block tabular-nums text-xs text-soft">
-                          Model Name
-                        </label>
-                        <input
-                          type="text"
-                          value={cfg.modelName}
-                          onChange={(e) => updateSlotField(slotKey, 'modelName', e.target.value)}
-                          placeholder="gpt-4o-mini"
-                          className="rounded tabular-nums mt-1 w-full border border-line bg-page px-3 py-2 text-xs text-ink"
-                        />
-                      </div>
-                    </div>
-
+          <div className="grid gap-x-16 gap-y-14 lg:grid-cols-2">
+            {(Object.keys(SLOT_LABELS) as SlotKey[]).map((slotKey) => {
+              const cfg = slots[slotKey];
+              const test = testResults[slotKey];
+              return (
+                <section key={slotKey} className="space-y-5">
+                  <div>
+                    <h2 className="font-title text-[22px] font-semibold">{SLOT_LABELS[slotKey].title}</h2>
+                    <p className="mt-1 text-soft">{SLOT_LABELS[slotKey].subtitle}</p>
+                  </div>
+                  <div className="grid gap-5 sm:grid-cols-2">
                     <div>
-                      <label className="block tabular-nums text-xs text-soft">
-                        API Key {cfg.hasKey ? '(leave blank to keep stored key)' : ''}
+                      <label htmlFor={`${slotKey}-provider`} className="field-label">
+                        Provider
                       </label>
-                      <input
-                        type="password"
-                        value={draftKeys[slotKey] || ''}
-                        onChange={(e) =>
-                          setDraftKeys((prev) => ({ ...prev, [slotKey]: e.target.value }))
-                        }
-                        placeholder={cfg.hasKey ? `Stored (••••${cfg.last4})` : 'Enter API key'}
-                        className="rounded tabular-nums mt-1 w-full border border-line bg-page px-3 py-2 text-xs text-ink"
-                      />
+                      <select id={`${slotKey}-provider`} value={cfg.provider} onChange={(e) => updateSlotField(slotKey, 'provider', e.target.value)} className="field">
+                        <option value="openai">OpenAI</option>
+                        <option value="anthropic">Anthropic</option>
+                        <option value="gemini">Google Gemini</option>
+                        <option value="custom">Another one that works like OpenAI</option>
+                      </select>
                     </div>
-
-                    <div>
-                      <label className="block tabular-nums text-xs text-soft">
-                        Custom Endpoint (optional)
-                      </label>
-                      <input
-                        type="url"
-                        value={cfg.customEndpoint}
-                        onChange={(e) => updateSlotField(slotKey, 'customEndpoint', e.target.value)}
-                        placeholder="https://your-gateway.example.com/v1"
-                        className="rounded tabular-nums mt-1 w-full border border-line bg-page px-3 py-2 text-xs text-ink"
-                      />
-                      {(hasCustomUrl || cfg.provider === 'custom') && (
-                        <div className="rounded mt-2 flex items-start gap-2 border border-fill/40 bg-fill/10 p-2.5 text-xs text-gold">
-                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          <span>
-                            Warning: a custom endpoint receives your repository source code during
-                            fixes.
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    {test && (
-                      <div
-                        className={`flex items-center gap-2 border px-3 py-2 text-xs ${
-                          test.ok
-                            ? 'border-fill/40 bg-fill/10 text-gold'
-                            : 'border-need/40 bg-need/10 text-need'
-                        }`}
-                      >
-                        {test.ok && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
-                        <span>{test.message}</span>
-                      </div>
+                    <Field label="Model" value={cfg.modelName} onChange={(v) => updateSlotField(slotKey, 'modelName', v)} />
+                  </div>
+                  <Field
+                    label="Key"
+                    type="password"
+                    value={draftKeys[slotKey] || ''}
+                    onChange={(v) => setDraftKeys((prev) => ({ ...prev, [slotKey]: v }))}
+                    hint={cfg.hasKey ? `The saved key ends in ${cfg.last4}. Leave this empty to keep it.` : 'Stored encrypted, and never shown again.'}
+                  />
+                  <Field
+                    label="Own address (optional)"
+                    type="url"
+                    value={cfg.customEndpoint}
+                    onChange={(v) => updateSlotField(slotKey, 'customEndpoint', v)}
+                    placeholder="https://models.example.com/v1"
+                    hint={cfg.customEndpoint?.trim() || cfg.provider === 'custom' ? 'Whoever runs this address can read the code that is sent to it.' : undefined}
+                  />
+                  {test && <Notice kind={test.ok ? 'ok' : 'need'}>{test.message}</Notice>}
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" onClick={() => void handleSaveSlot(slotKey)} className="btn btn-gold">
+                      Test and save
+                    </button>
+                    <button type="button" onClick={() => void handleTest(slotKey)} className="btn btn-quiet">
+                      Only test
+                    </button>
+                    {cfg.hasKey && (
+                      <button type="button" onClick={() => void handleRemoveKey(slotKey)} className="btn btn-need">
+                        Remove key
+                      </button>
                     )}
+                  </div>
+                </section>
+              );
+            })}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleTest(slotKey)}
-                          className="btn btn-quiet"
-                        >
-                          Test connection
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSaveSlot(slotKey)}
-                          className="btn btn-gold"
-                        >
-                          Test &amp; Save
-                        </button>
-                      </div>
-                      {cfg.hasKey && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveKey(slotKey)}
-                          className="flex items-center gap-1 tabular-nums text-xs text-need hover:underline"
-                        >
-                          <Trash2 className="h-3 w-3" /> Remove key
-                        </button>
-                      )}
-                    </div>
-                  </section>
-                );
-              })}
-            </div>
-
-            {/* Real Telemetry: Tokens & Cost per Model + Pass Rate per Rule */}
             {metrics && (
-              <div className="grid gap-6 md:grid-cols-2">
-                <section className="surface p-6">
-                  <h2 className="font-title text-base font-semibold text-ink">
-                    Tokens &amp; Cost per Model
-                  </h2>
+              <>
+                <section>
+                  <h2 className="font-title text-[22px] font-semibold">Cost per model</h2>
                   {metrics.models.length === 0 ? (
-                    <p className="mt-3 text-xs text-soft">
-                      No tasks executed yet — telemetry populates after your first shift.
-                    </p>
+                    <p className="mt-3 text-soft">This fills up after your first shift.</p>
                   ) : (
-                    <div className="mt-4 space-y-2">
-                      {metrics.models.map((m) => (
-                        <div
-                          key={m.model}
-                          className="rounded flex items-center justify-between border border-line bg-page px-3.5 py-2.5 tabular-nums text-xs"
-                        >
-                          <span className="text-ink">{m.model}</span>
-                          <span className="text-gold">
-                            {m.tokens.toLocaleString()} tok · ${m.costUsd.toFixed(4)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                    <table className="table mt-3">
+                      <tbody>
+                        {metrics.models.map((m) => (
+                          <tr key={m.model}>
+                            <th scope="row">{m.model}</th>
+                            <td className="tabular-nums">{m.tokens.toLocaleString()} tokens</td>
+                            <td className="tabular-nums">${m.costUsd.toFixed(2)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   )}
                 </section>
-
-                <section className="surface p-6">
-                  <h2 className="font-title text-base font-semibold text-ink">
-                    Pass Rate per SonarQube Rule
-                  </h2>
+                <section>
+                  <h2 className="font-title text-[22px] font-semibold">Success per rule</h2>
                   {metrics.rules.length === 0 ? (
-                    <p className="mt-3 text-xs text-soft">
-                      No rule attempts recorded yet.
-                    </p>
+                    <p className="mt-3 text-soft">This fills up after your first shift.</p>
                   ) : (
-                    <div className="mt-4 space-y-2">
-                      {metrics.rules.map((r) => (
-                        <div
-                          key={r.rule}
-                          className="rounded flex items-center justify-between border border-line bg-page px-3.5 py-2.5 tabular-nums text-xs"
-                        >
-                          <span className="text-ink">{r.rule}</span>
-                          <span className="text-gold">
-                            {r.passRate}% ({r.passed}/{r.total})
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                    <table className="table mt-3">
+                      <tbody>
+                        {metrics.rules.map((r) => (
+                          <tr key={r.rule}>
+                            <th scope="row">{r.rule}</th>
+                            <td className="tabular-nums">
+                              {r.passed} of {r.total} fixed
+                            </td>
+                            <td className="tabular-nums">{r.passRate}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   )}
                 </section>
-              </div>
+              </>
             )}
           </div>
         )}

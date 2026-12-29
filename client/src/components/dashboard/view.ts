@@ -1,12 +1,14 @@
 import { duration, dollars, listed, plural, timeOf } from '../../lib/format';
 import { fileOfServerTask, fileOfTask, STATE_LABEL, type CodeLine, type NightFile } from './night';
-import type { DashboardData, PullRequest } from './useDashboard';
+import type { DashboardData, Night, PullRequest } from './useDashboard';
 
 /** A row of the table: a file of the picture with where it leads. */
 export interface FileRow extends NightFile {
   label: string;
   note: string;
   link: { text: string; to: string; outside: boolean } | null;
+  /** Every step on this file, for shifts that were started here. */
+  steps?: string;
 }
 
 export interface Meter {
@@ -39,7 +41,8 @@ const time = (minutes: number, of: number): Meter => ({
 });
 const minutesBetween = (from: string, to: string | number) => (new Date(to).getTime() - Date.parse(from)) / 60_000;
 
-function rowsOf({ nights, pullRequests }: DashboardData, changes: Record<string, CodeLine[]>): FileRow[] {
+/** The files of shifts, the ones that need a person first. */
+export function rowsOf(nights: Night[], pullRequests: PullRequest[], changes: Record<string, CodeLine[]> = {}): FileRow[] {
   const byTask = new Map<string, PullRequest>(pullRequests.map((pr) => [pr.taskId, pr]));
   return nights.flatMap(({ shift, tasks }) =>
     tasks.map((task) => {
@@ -47,19 +50,21 @@ function rowsOf({ nights, pullRequests }: DashboardData, changes: Record<string,
       const pr = byTask.get(task.id);
       const settled = pr && { merged: 'Merged', closed: 'Closed', rejected: 'Turned down' }[pr.status];
       const why = file.state === 'needs' || file.state === 'skipped';
+      const steps = `/night-shifts/${shift.id}/tasks/${task.id}`;
       return {
         ...file,
+        steps,
         label: (file.state === 'draft' && settled) || STATE_LABEL[file.state],
         note: (why && task.failureReason) || task.sonarMessage,
         link:
           file.state === 'draft' && pr?.githubUrl
             ? { text: settled ? 'Open' : 'Review', to: pr.githubUrl, outside: true }
             : why
-              ? { text: 'See why', to: `/night-shifts/${shift.id}/tasks/${task.id}`, outside: false }
+              ? { text: 'See why', to: steps, outside: false }
               : null,
       };
     }),
-  );
+  ).sort((a, b) => ORDER[a.state] - ORDER[b.state]);
 }
 
 function progress(files: NightFile[], total: number): string {
@@ -116,7 +121,7 @@ export function viewOf(data: DashboardData, changes: Record<string, CodeLine[]>)
     };
   }
 
-  const files = rowsOf(data, changes).sort((a, b) => ORDER[a.state] - ORDER[b.state]);
+  const files = rowsOf(nights, pullRequests, changes);
   const shifts = nights.map(({ shift }) => shift);
   const ids = new Set(shifts.map(({ id }) => id));
   const ready = pullRequests.filter((pr) => ids.has(pr.shiftId) && pr.status === 'ready').length;

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Moon, ShieldCheck } from 'lucide-react';
 import {
   DEFAULT_SAFE_SONAR_RULES,
   MAX_OPEN_PULL_REQUESTS,
@@ -9,7 +8,10 @@ import {
 } from '@vigilante/shared';
 import { ApiError, apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { Field, Notice } from '../components/ui/Field';
+import { PageHead } from '../components/ui/PageHead';
 import { StatePanel } from '../components/ui/StatePanel';
+import { dollars, duration, plural } from '../lib/format';
 
 interface RepoItem {
   id: string;
@@ -29,7 +31,7 @@ const RULE_NAMES = new Map<string, string>(SAFE_SONAR_RULES.map((rule) => [rule.
 
 function plannedWork({ analysed, qualifying, files }: ShiftPreviewCounts): string {
   if (!analysed) return 'SonarQube has not scanned this repository yet, so your server scans it first.';
-  return `${qualifying} issue(s) in ${files} file(s) can be fixed.`;
+  return `${plural(qualifying, 'issue')} in ${plural(files, 'file')} can be fixed.`;
 }
 
 export const StartShiftPage: React.FC = () => {
@@ -74,7 +76,7 @@ export const StartShiftPage: React.FC = () => {
         res.repositories.find((r) => r.id === params.get('repoId')) ?? res.repositories[0];
       if (target) selectRepo(target);
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Unable to load repositories.');
+      setLoadError(err instanceof Error ? err.message : 'Your repositories could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -137,7 +139,7 @@ export const StartShiftPage: React.FC = () => {
         setWarnings(err.data.warnings as string[]);
         return;
       }
-      setError(err instanceof Error ? err.message : 'Unable to start night shift.');
+      setError(err instanceof Error ? err.message : 'The shift could not be started.');
     } finally {
       setSubmitting(false);
     }
@@ -151,295 +153,188 @@ export const StartShiftPage: React.FC = () => {
   const extraRules = allowedRules.filter((rule) => !RULE_NAMES.has(rule));
   const activeRepo = repos.find((r) => r.id === selectedRepoId);
 
-  return (
-    <div className="page page-narrow">
-      <div className="mb-6">
-        <h1 className="page-title">
-          Start a Night Shift
-        </h1>
+  if (startedShift) {
+    return (
+      <div className="page">
+        <PageHead
+          title={isDryRun ? 'Nothing was changed' : 'You can turn off your PC'}
+          text={`${isDryRun ? 'The dry run is finished' : 'The shift runs on your server'}. ${activeRepo?.fullName}: ${plannedWork(startedShift.preview)}`}
+        >
+          <button type="button" onClick={() => navigate(`/night-shifts/${startedShift.shiftId}`)} className="btn btn-gold">
+            {isDryRun ? 'See the files' : 'Watch it live'}
+          </button>
+          <Link to="/dashboard" className="btn btn-quiet">
+            Go to the dashboard
+          </Link>
+        </PageHead>
       </div>
+    );
+  }
+
+  return (
+    <div className="page">
+      <PageHead title="Start a shift" text="It runs on your server. You can turn off your PC as soon as it has started." />
 
       <StatePanel
         loading={loading}
         error={loadError}
         onRetry={loadRepos}
         empty={repos.length === 0}
-        emptyTitle="No repository connected"
-        emptyDescription="Connect a GitHub repository in Setup before launching a night shift."
+        emptyTitle="Connect a repository first"
+        emptyDescription="Vigilante needs to know which code to work on."
         emptyAction={
-          <Link
-            to="/setup"
-            className="btn btn-gold"
-          >
-            Open Setup Wizard
+          <Link to="/setup" className="btn btn-gold">
+            Connect a repository
           </Link>
         }
       >
-        {startedShift ? (
-          <div className="surface p-8">
-            <div className="flex items-center gap-2 text-gold">
-              <Moon className="h-5 w-5" />
-              <span className="tabular-nums text-xs">
-                {isDryRun ? 'Dry run finished' : 'Night shift running on your server'}
-              </span>
-            </div>
-            <h2 className="font-wide mt-3 text-xl text-ink">
-              {isDryRun ? 'Nothing was changed' : 'You can turn off your PC'}
-            </h2>
-            <p className="mt-2 text-sm text-soft">
-              {activeRepo?.fullName}: {plannedWork(startedShift.preview)}
-            </p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={() => navigate(`/night-shifts/${startedShift.shiftId}`)}
-                className="btn btn-gold"
-              >
-                {isDryRun ? 'See the list' : 'Watch live night view'}
-              </button>
-              <Link
-                to="/dashboard"
-                className="btn btn-quiet"
-              >
-                Return to dashboard
-              </Link>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleStart} className="space-y-6">
-            <section className="surface space-y-5 p-6">
-              <div>
-                <label htmlFor="shift-repo" className="block tabular-nums text-xs text-soft">
-                  Target Repository
-                </label>
-                <select
-                  id="shift-repo"
-                  value={selectedRepoId}
-                  onChange={(e) => {
-                    const picked = repos.find((r) => r.id === e.target.value);
-                    if (picked) selectRepo(picked);
-                  }}
-                  className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2.5 text-sm text-ink focus:border-fill focus:outline-none"
-                >
-                  {repos.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.fullName} ({r.selectedBranch})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label htmlFor="shift-window" className="block tabular-nums text-xs text-soft">
-                    Time Window (min)
-                  </label>
-                  <input
-                    id="shift-window"
-                    type="number"
-                    min={15}
-                    max={720}
-                    value={windowMinutes}
-                    onChange={(e) => setWindowMinutes(Number(e.target.value))}
-                    className="rounded tabular-nums mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="shift-budget" className="block tabular-nums text-xs text-soft">
-                    Budget Limit (USD)
-                  </label>
-                  <input
-                    id="shift-budget"
-                    type="number"
-                    min={0.5}
-                    max={500}
-                    step="0.5"
-                    value={budgetLimitUsd}
-                    onChange={(e) => setBudgetLimitUsd(Number(e.target.value))}
-                    className="rounded tabular-nums mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="shift-max-prs" className="block tabular-nums text-xs text-soft">
-                    Open Pull Requests (max {MAX_OPEN_PULL_REQUESTS})
-                  </label>
-                  <input
-                    id="shift-max-prs"
-                    type="number"
-                    min={1}
-                    max={MAX_OPEN_PULL_REQUESTS}
-                    value={maxPullRequests}
-                    onChange={(e) => setMaxPullRequests(Number(e.target.value))}
-                    className="rounded tabular-nums mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <span className="block tabular-nums text-xs text-soft">
-                  Allowed SonarQube Rules
-                </span>
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {[...DEFAULT_SAFE_SONAR_RULES, ...extraRules].map((rule) => (
-                    <label
-                      key={rule}
-                      className="rounded flex items-center gap-2 border border-line bg-page px-3 py-2 tabular-nums text-xs text-ink"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={allowedRules.includes(rule)}
-                        onChange={() => toggleRule(rule)}
-                        className="accent-fill"
-                      />
-                      <span className="text-gold">{rule}</span>
-                      <span className="text-soft">{RULE_NAMES.get(rule) ?? 'Added by you'}</span>
-                    </label>
-                  ))}
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <input
-                    type="text"
-                    aria-label="Add a SonarQube rule"
-                    value={ruleInput}
-                    onChange={(e) => setRuleInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Enter') return;
-                      e.preventDefault();
-                      addRule();
-                    }}
-                    placeholder="Add a rule, for example S1116"
-                    className="rounded tabular-nums flex-1 border border-line bg-page px-3.5 py-2 text-xs text-ink"
-                  />
-                  <button
-                    type="button"
-                    onClick={addRule}
-                    className="btn btn-quiet"
-                  >
-                    Add rule
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="shift-excluded" className="block tabular-nums text-xs text-soft">
-                  Excluded Files (comma-separated)
-                </label>
-                <input
-                  id="shift-excluded"
-                  type="text"
-                  value={excludedText}
-                  onChange={(e) => setExcludedText(e.target.value)}
-                  className="rounded tabular-nums mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-xs text-ink"
-                />
-              </div>
-
-              {/* P2 Dry run switch */}
-              <label className="rounded flex items-start gap-3 border border-line bg-page p-4">
-                <input
-                  type="checkbox"
-                  checked={isDryRun}
-                  onChange={(e) => setIsDryRun(e.target.checked)}
-                  className="mt-1 accent-fill"
-                />
-                <div>
-                  <span className="text-sm font-semibold text-gold">
-                    Dry run (list planned fixes without changing code or opening PRs)
-                  </span>
-                  <p className="mt-0.5 text-xs text-soft">
-                    Checks SonarQube and lists the files a night shift would fix.
-                  </p>
-                </div>
+        <form onSubmit={handleStart} className="grid items-start gap-x-14 gap-y-10 lg:grid-cols-[1fr_340px]">
+          <div className="min-w-0 space-y-9">
+            <div>
+              <label htmlFor="shift-repo" className="field-label">
+                Repository
               </label>
-            </section>
+              <select
+                id="shift-repo"
+                value={selectedRepoId}
+                onChange={(e) => {
+                  const picked = repos.find((r) => r.id === e.target.value);
+                  if (picked) selectRepo(picked);
+                }}
+                className="field"
+              >
+                {repos.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.fullName} ({r.selectedBranch})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-            {/* Guardrails Summary: Exactly what WILL and WILL NOT happen */}
-            <section className="surface p-6">
-              <div className="flex items-center gap-2 text-gold">
-                <ShieldCheck className="h-5 w-5" />
-                <h2 className="font-title text-base font-semibold text-ink">
-                  Exact Shift Contract
-                </h2>
+            <fieldset>
+              <legend className="font-title mb-4 text-[22px] font-semibold">When to stop</legend>
+              <div className="grid gap-5 sm:grid-cols-3">
+                <Field
+                  label="Hours"
+                  type="number"
+                  min={0.25}
+                  max={12}
+                  step="0.25"
+                  required
+                  value={Number.isNaN(windowMinutes) ? '' : windowMinutes / 60}
+                  onChange={(v) => setWindowMinutes(Math.round(parseFloat(v) * 60))}
+                />
+                <Field
+                  label="Model cost in dollars"
+                  type="number"
+                  min={0.5}
+                  max={500}
+                  step="0.5"
+                  required
+                  value={Number.isNaN(budgetLimitUsd) ? '' : budgetLimitUsd}
+                  onChange={(v) => setBudgetLimitUsd(parseFloat(v))}
+                />
+                <Field
+                  label="Open pull requests"
+                  type="number"
+                  min={1}
+                  max={MAX_OPEN_PULL_REQUESTS}
+                  required
+                  value={Number.isNaN(maxPullRequests) ? '' : maxPullRequests}
+                  onChange={(v) => setMaxPullRequests(parseInt(v, 10))}
+                  hint={`${MAX_OPEN_PULL_REQUESTS} at most`}
+                />
               </div>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2 text-xs">
-                <div className="rounded border border-fill/30 bg-fill/5 p-4">
-                  <div className="tabular-nums text-gold">
-                    What WILL happen
-                  </div>
-                  <ul className="mt-2 list-disc space-y-1.5 pl-4 text-ink">
-                    <li>
-                      {isDryRun
-                        ? 'Plan targeted fixes for allowed rules only.'
-                        : `Create isolated branches from ${activeRepo?.selectedBranch || 'main'}, modifying strictly one file per task.`}
-                    </li>
-                    <li>Run up to 2 attempts per issue, stopping at ${budgetLimitUsd.toFixed(2)} or {windowMinutes} min.</li>
-                    <li>
-                      Open one draft pull request per file, with at most {maxPullRequests} open at a
-                      time. A file without tests is fixed too, and its pull request says so.
-                    </li>
-                  </ul>
-                </div>
-                <div className="rounded border border-need/30 bg-need/5 p-4">
-                  <div className="tabular-nums text-need">
-                    What WILL NOT happen
-                  </div>
-                  <ul className="mt-2 list-disc space-y-1.5 pl-4 text-ink">
-                    <li>Vigilante will NEVER merge a pull request automatically.</li>
-                    <li>It will NEVER touch excluded paths or disallowed rules.</li>
-                    <li>API tokens and secrets will NEVER enter test environments or logs.</li>
-                  </ul>
-                </div>
-              </div>
+            </fieldset>
 
-              {error && (
-                <div role="alert" className="rounded mt-6 border border-need/50 bg-need/10 px-4 py-3 text-sm text-need">
-                  {error}
-                </div>
+            <fieldset>
+              <legend className="font-title text-[22px] font-semibold">What may be fixed</legend>
+              <p className="mt-1 text-soft">These are SonarQube rules. All of them are small, safe clean-ups.</p>
+              <div className="mt-4 grid gap-x-10 sm:grid-cols-2">
+                {[...DEFAULT_SAFE_SONAR_RULES, ...extraRules].map((rule) => (
+                  <label key={rule} className="flex cursor-pointer items-start gap-3 border-b border-line py-3">
+                    <input type="checkbox" checked={allowedRules.includes(rule)} onChange={() => toggleRule(rule)} className="check" />
+                    <span>
+                      {RULE_NAMES.get(rule) ?? 'Added by you'} <span className="text-soft">{rule}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="mt-5 flex items-end gap-3">
+                <Field
+                  className="min-w-0 flex-1"
+                  label="Add a SonarQube rule"
+                  value={ruleInput}
+                  onChange={setRuleInput}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    addRule();
+                  }}
+                  placeholder="S1116"
+                />
+                <button type="button" onClick={addRule} className="btn btn-quiet">
+                  Add rule
+                </button>
+              </div>
+            </fieldset>
+
+            <Field
+              label="Files to leave alone"
+              value={excludedText}
+              onChange={setExcludedText}
+              hint="Separate patterns with commas."
+            />
+          </div>
+
+          <aside className="surface px-7 pb-7 pt-6 lg:sticky lg:top-24">
+            <h2 className="font-title text-[22px] font-semibold">What will happen</h2>
+            <ul className="mt-4 space-y-3">
+              {isDryRun ? (
+                <li>Vigilante asks SonarQube and lists the files it would fix. Nothing is changed.</li>
+              ) : (
+                <>
+                  <li>
+                    One draft pull request per file against {activeRepo?.selectedBranch || 'main'}, with at most {maxPullRequests} open at a time.
+                  </li>
+                  <li>Each file gets two tries. After that it is left for you.</li>
+                  <li>A file without tests is fixed too, and its pull request says so.</li>
+                  <li>
+                    It stops after {duration(windowMinutes)} or {dollars(budgetLimitUsd)}.
+                  </li>
+                  <li className="font-semibold">Nothing is merged. Only you do that.</li>
+                </>
               )}
+            </ul>
+            <label className="mt-6 flex cursor-pointer items-start gap-3 border-t border-line pt-5">
+              <input type="checkbox" checked={isDryRun} onChange={(e) => setIsDryRun(e.target.checked)} className="check" />
+              <span>Only list what would be fixed</span>
+            </label>
 
+            <div className="mt-5 grid gap-3">
+              {error && <Notice kind="need">{error}</Notice>}
               {warnings.length > 0 && (
-                <div role="alert" className="rounded mt-6 border border-fill/50 bg-fill/10 p-4">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-gold">
-                    <AlertTriangle className="h-4 w-4 shrink-0" />
-                    Nothing has started yet
-                  </div>
+                <Notice kind="need">
+                  <strong className="font-semibold">Nothing has started yet.</strong>
                   {warnings.map((warning) => (
-                    <p key={warning} className="mt-2 text-sm text-ink">
+                    <p key={warning} className="mt-2 text-ink">
                       {warning}
                     </p>
                   ))}
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void startShift(true)}
-                    className="mt-3 btn btn-quiet"
-                  >
+                  <button type="button" disabled={submitting} onClick={() => void startShift(true)} className="btn btn-quiet mt-3 text-ink">
                     Start anyway
                   </button>
-                </div>
+                </Notice>
               )}
-
-              <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
-                <Link
-                  to="/prescan"
-                  className="btn btn-quiet"
-                >
-                  Back to Pre-scan
-                </Link>
-                <button
-                  type="submit"
-                  disabled={submitting || allowedRules.length === 0}
-                  className="btn btn-gold"
-                >
-                  {submitting
-                    ? 'Launching…'
-                    : isDryRun
-                    ? 'Start dry run'
-                    : 'Start night shift'}
-                </button>
-              </div>
-            </section>
-          </form>
-        )}
+              <button type="submit" disabled={submitting || allowedRules.length === 0} className="btn btn-gold">
+                {submitting ? 'Asking SonarQube…' : isDryRun ? 'List the files' : 'Start the shift'}
+              </button>
+              <Link to={`/prescan?repoId=${selectedRepoId}`} className="btn btn-quiet">
+                Check the repository first
+              </Link>
+            </div>
+          </aside>
+        </form>
       </StatePanel>
     </div>
   );
