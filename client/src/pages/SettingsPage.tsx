@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, KeyRound, Lock, Shield, Sparkles } from 'lucide-react';
 import { apiRequest } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { OwlPasswordMeter } from '../components/brand/OwlPasswordMeter';
 import { evaluatePasswordStrength } from '../lib/passwordStrength';
+import { PasswordField } from '../components/auth/AuthPage';
+import { Field, Notice } from '../components/ui/Field';
+import { PageHead } from '../components/ui/PageHead';
 import { StatePanel } from '../components/ui/StatePanel';
 
 interface PreferencesRecord {
@@ -12,6 +14,13 @@ interface PreferencesRecord {
   emailNeedsYou: boolean;
   emailBudgetReached: boolean;
 }
+
+const KEYS = { github: 'GitHub', sonarqube: 'SonarQube', llm: 'model' };
+const EMAILS = [
+  ['emailNightFinished', 'A shift is finished'],
+  ['emailNeedsYou', 'A file needs me'],
+  ['emailBudgetReached', 'The model cost reached its limit'],
+] as const;
 
 export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayTour }) => {
   const { user, refreshSession, logoutAll } = useAuth();
@@ -28,16 +37,17 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const res = await apiRequest<{ preferences: PreferencesRecord }>('/api/settings/preferences');
       setPrefs(res.preferences);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load settings.');
+      setLoadError(err instanceof Error ? err.message : 'Your settings could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -51,6 +61,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
     e.preventDefault();
     if (!prefs) return;
     setNotice(null);
+    setError(null);
     try {
       await apiRequest('/api/settings/preferences', {
         method: 'PUT',
@@ -61,9 +72,9 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
         }),
       });
       await refreshSession();
-      setNotice('Profile and notifications saved.');
+      setNotice('Saved.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save preferences.');
+      setError(err instanceof Error ? err.message : 'Your settings could not be saved.');
     }
   };
 
@@ -87,11 +98,11 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
       await refreshSession();
       setNotice(
         !user?.developerModeEnabled
-          ? 'Developer mode enabled.'
-          : 'Developer mode disabled.',
+          ? 'Developer mode is on.'
+          : 'Developer mode is off.',
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed.');
+      setError(err instanceof Error ? err.message : 'That could not be confirmed.');
     }
   };
 
@@ -113,9 +124,9 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
       setCurrentPassword('');
       setNewPassword('');
       await refreshSession();
-      setNotice('Password updated cleanly.');
+      setNotice('Your password is changed.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Password change failed.');
+      setError(err instanceof Error ? err.message : 'The password could not be changed.');
     }
   };
 
@@ -130,7 +141,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
     setError(null);
     try {
       await apiRequest(`/api/integrations/${kind}`, { method: 'DELETE' });
-      setNotice(`Revoked ${kind} credentials.`);
+      setNotice(`The ${KEYS[kind]} key is removed.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The key could not be removed.');
     }
@@ -150,281 +161,111 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
     navigate('/');
   };
 
+  const developerCheck = user?.hasPassword
+    ? { label: 'Your password', type: 'password', value: devPassword, onChange: setDevPassword }
+    : user?.githubUsername
+      ? { label: `Type your GitHub name, ${user.githubUsername}`, type: 'text', value: devGithubHandle, onChange: setDevGithubHandle }
+      : { label: `Type your email, ${user?.email ?? ''}`, type: 'email', value: devEmailConfirm, onChange: setDevEmailConfirm };
+
   return (
     <div className="page page-narrow">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="page-title">
-            Settings
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={handleReplayGuidedTour}
-          className="btn btn-quiet"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-gold" /> Replay guided tour
+      <PageHead title="Settings">
+        <button type="button" onClick={() => void handleReplayGuidedTour()} className="btn btn-quiet">
+          Take the tour again
         </button>
-      </div>
+      </PageHead>
 
-      {notice && (
-        <div role="status" className="rounded mb-5 border border-fill/40 bg-fill/10 px-4 py-3 text-xs text-gold">
-          {notice}
+      {(notice || error) && (
+        <div className="sticky top-20 z-20 mb-8 rounded bg-page">
+          <Notice kind={error ? 'need' : 'ok'}>{error ?? notice}</Notice>
         </div>
       )}
 
-      <StatePanel loading={loading} error={error} onRetry={loadSettings}>
+      <StatePanel loading={loading} error={loadError} onRetry={loadSettings}>
         {prefs && (
-          <div className="space-y-6">
-            {/* Profile, Email Notifications & Schedule */}
-            <form onSubmit={handleSavePreferences} className="surface space-y-6 p-6">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="set-name" className="block tabular-nums text-xs text-soft">
-                    Display Name
-                  </label>
-                  <input
-                    id="set-name"
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="set-gh-owner" className="block tabular-nums text-xs text-soft">
-                    Default GitHub Owner (Editable)
-                  </label>
-                  <input
-                    id="set-gh-owner"
-                    type="text"
-                    value={defaultOwner}
-                    onChange={(e) => setDefaultOwner(e.target.value)}
-                    placeholder="your-github-username"
-                    className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
-                  />
-                </div>
+          <div className="[&>*]:border-b [&>*]:border-line [&>*]:py-10 [&>*:first-child]:pt-0 [&>*:last-child]:border-0">
+            <form onSubmit={handleSavePreferences}>
+              <h2 className="font-title text-[22px] font-semibold">You</h2>
+              <div className="mt-4 grid gap-5 sm:grid-cols-2">
+                <Field label="Name" value={displayName} onChange={setDisplayName} />
+                <Field label="Usual GitHub owner" value={defaultOwner} onChange={setDefaultOwner} hint="Filled in for you when you connect a repository." />
               </div>
-
-              <div className="border-t border-line pt-5">
-                <div className="flex items-center gap-2 text-gold">
-                  <Bell className="h-4 w-4" />
-                  <h2 className="font-title text-sm font-semibold text-ink">
-                    Email Notifications
-                  </h2>
+              <fieldset className="mt-7">
+                <legend className="font-semibold">Send me an email when</legend>
+                <div className="mt-3 space-y-2.5">
+                  {EMAILS.map(([key, label]) => (
+                    <label key={key} className="flex cursor-pointer items-start gap-3">
+                      <input type="checkbox" checked={prefs[key]} onChange={(e) => setPrefs({ ...prefs, [key]: e.target.checked })} className="check" />
+                      {label}
+                    </label>
+                  ))}
                 </div>
-                <div className="mt-3 grid gap-2 sm:grid-cols-3 text-xs">
-                  <label className="rounded flex items-center gap-2 border border-line bg-page p-3">
-                    <input
-                      type="checkbox"
-                      checked={prefs.emailNightFinished}
-                      onChange={(e) =>
-                        setPrefs({ ...prefs, emailNightFinished: e.target.checked })
-                      }
-                      className="accent-fill"
-                    />
-                    Night finished
-                  </label>
-                  <label className="rounded flex items-center gap-2 border border-line bg-page p-3">
-                    <input
-                      type="checkbox"
-                      checked={prefs.emailNeedsYou}
-                      onChange={(e) => setPrefs({ ...prefs, emailNeedsYou: e.target.checked })}
-                      className="accent-fill"
-                    />
-                    Needs you
-                  </label>
-                  <label className="rounded flex items-center gap-2 border border-line bg-page p-3">
-                    <input
-                      type="checkbox"
-                      checked={prefs.emailBudgetReached}
-                      onChange={(e) =>
-                        setPrefs({ ...prefs, emailBudgetReached: e.target.checked })
-                      }
-                      className="accent-fill"
-                    />
-                    Budget reached
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex justify-end">
-                <button
-                  type="submit"
-                  className="btn btn-gold"
-                >
-                  Save preferences
-                </button>
-              </div>
+              </fieldset>
+              <button type="submit" className="btn btn-gold mt-7">
+                Save
+              </button>
             </form>
 
-            {/* Connected Accounts & Policy */}
-            <section className="surface p-6">
-              <div className="flex items-center gap-2 text-gold">
-                <Shield className="h-4 w-4" />
-                <h2 className="font-title text-base font-semibold text-ink">
-                  Connected Accounts &amp; Repository Policy
-                </h2>
-              </div>
-
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div className="surface flex items-center justify-between p-3 text-xs">
-                  <div>
-                    <div className="tabular-nums text-xs text-soft">
-                      GitHub OAuth
-                    </div>
-                    <div className="mt-0.5 text-ink">
-                      {user?.githubUsername ? `@${user.githubUsername}` : 'Not linked'}
-                    </div>
-                  </div>
-                  <a
-                    href="/api/auth/github"
-                    className="btn btn-quiet"
-                  >
-                    {user?.githubUsername ? 'Relink' : 'Connect'}
-                  </a>
-                </div>
-
-                <div className="surface flex items-center justify-between p-3 text-xs">
-                  <div>
-                    <div className="tabular-nums text-xs text-soft">
-                      Google OAuth
-                    </div>
-                    <div className="mt-0.5 text-ink">
-                      {user?.googleConnected ? user.email || 'Connected' : 'Not linked'}
-                    </div>
-                  </div>
-                  <a
-                    href="/api/auth/google"
-                    className="btn btn-quiet"
-                  >
-                    {user?.googleConnected ? 'Relink' : 'Connect'}
-                  </a>
-                </div>
-              </div>
-
+            <section>
+              <h2 className="font-title text-[22px] font-semibold">Accounts and keys</h2>
+              <ul className="mt-3">
+                {[
+                  { name: 'GitHub', value: user?.githubUsername, to: '/api/auth/github' },
+                  { name: 'Google', value: user?.googleConnected ? user.email || 'Connected' : null, to: '/api/auth/google' },
+                ].map(({ name, value, to }) => (
+                  <li key={name} className="flex items-center justify-between gap-4 py-2.5">
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{name}</span>
+                      <span className="block truncate text-soft">{value ?? 'Not connected'}</span>
+                    </span>
+                    <a href={to} className="btn btn-quiet" aria-label={`${value ? 'Connect again' : 'Connect'}: ${name}`}>
+                      {value ? 'Connect again' : 'Connect'}
+                    </a>
+                  </li>
+                ))}
+              </ul>
               <div className="mt-4 flex flex-wrap gap-3">
-                <Link
-                  to="/repositories"
-                  className="btn btn-quiet"
-                >
-                  Edit Repo &amp; Reconnect Accounts
+                <Link to="/repositories" className="btn btn-quiet">
+                  Go to your repositories
                 </Link>
-                <button
-                  type="button"
-                  onClick={() => handleRevokeIntegration('github')}
-                  className="rounded border border-need/50 px-3 py-2 text-xs text-need"
-                >
-                  Revoke GitHub Token
+                <button type="button" onClick={() => void handleRevokeIntegration('github')} className="btn btn-need">
+                  Remove the GitHub key
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleRevokeIntegration('sonarqube')}
-                  className="rounded border border-need/50 px-3 py-2 text-xs text-need"
-                >
-                  Revoke SonarQube Token
+                <button type="button" onClick={() => void handleRevokeIntegration('sonarqube')} className="btn btn-need">
+                  Remove the SonarQube key
                 </button>
               </div>
             </section>
 
-            {/* Developer Mode Gate */}
-            <section className="surface p-6">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-gold">
-                  <Lock className="h-4 w-4" />
-                  <h2 className="font-title text-base font-semibold text-ink">
-                    Developer Mode
-                  </h2>
-                </div>
-                <span className="tabular-nums text-xs text-gold">
-                  {user?.developerModeEnabled ? 'UNLOCKED' : 'OFF BY DEFAULT'}
-                </span>
-              </div>
-              <form onSubmit={handleUnlockDeveloperMode} className="mt-4 flex flex-col gap-3 sm:flex-row">
-                {!user?.developerModeEnabled &&
-                  (user?.hasPassword ? (
-                    <input
-                      type="password"
-                      required
-                      value={devPassword}
-                      onChange={(e) => setDevPassword(e.target.value)}
-                      placeholder="Re-enter password to enable Developer Mode"
-                      className="rounded flex-1 border border-line bg-page px-3.5 py-2 text-xs text-ink"
-                    />
-                  ) : user?.githubUsername ? (
-                    <input
-                      type="text"
-                      required
-                      value={devGithubHandle}
-                      onChange={(e) => setDevGithubHandle(e.target.value)}
-                      placeholder={`Confirm GitHub handle (@${user.githubUsername})`}
-                      className="rounded flex-1 border border-line bg-page px-3.5 py-2 text-xs text-ink"
-                    />
-                  ) : (
-                    <input
-                      type="email"
-                      required
-                      value={devEmailConfirm}
-                      onChange={(e) => setDevEmailConfirm(e.target.value)}
-                      placeholder={`Confirm signed-in email (${user?.email || ''})`}
-                      className="rounded flex-1 border border-line bg-page px-3.5 py-2 text-xs text-ink"
-                    />
-                  ))}
-                <button
-                  type="submit"
-                  className="btn btn-gold"
-                >
-                  {user?.developerModeEnabled ? 'Disable Developer Mode' : 'Unlock Developer Mode'}
-                </button>
-              </form>
-            </section>
-
-            {/* Change Password (with OwlPasswordMeter) */}
-            <section className="surface p-6">
-              <div className="flex items-center gap-2 text-gold">
-                <KeyRound className="h-4 w-4" />
-                <h2 className="font-title text-base font-semibold text-ink">
-                  {user?.hasPassword ? 'Change Password' : 'Set Local Password'}
-                </h2>
-              </div>
-              <form onSubmit={handleChangePassword} className="mt-4 space-y-4">
+            <form onSubmit={handleChangePassword} className="space-y-5">
+              <h2 className="font-title text-[22px] font-semibold">{user?.hasPassword ? 'Change your password' : 'Set a password'}</h2>
+              <div className="grid gap-5 sm:grid-cols-2">
                 {user?.hasPassword && (
-                  <input
-                    type="password"
-                    required
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Current password"
-                    className="rounded w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
-                  />
+                  <PasswordField id="current-password" label="Current password" autoComplete="current-password" value={currentPassword} onChange={setCurrentPassword} />
                 )}
-                <input
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="New password"
-                  className="rounded w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
-                />
-                <OwlPasswordMeter
-                  password={newPassword}
-                  userInputs={[user?.email || '', user?.displayName || '']}
-                />
-                <button
-                  type="submit"
-                  disabled={!pwdStrength.submittable}
-                  className="btn btn-gold"
-                >
-                  Update password
+                <PasswordField id="new-password" label="New password" autoComplete="new-password" value={newPassword} onChange={setNewPassword} />
+              </div>
+              {newPassword && <OwlPasswordMeter password={newPassword} userInputs={[user?.email || '', user?.displayName || '']} />}
+              <button type="submit" disabled={!pwdStrength.submittable} className="btn btn-gold">
+                {user?.hasPassword ? 'Change password' : 'Set password'}
+              </button>
+            </form>
+
+            <section>
+              <h2 className="font-title text-[22px] font-semibold">Developer mode</h2>
+              <p className="mt-1.5 text-soft">
+                {user?.developerModeEnabled ? 'It is on.' : 'It is off. It lets you try other models and see how well each rule works.'}
+              </p>
+              <form onSubmit={handleUnlockDeveloperMode} className="mt-4 flex flex-wrap items-end gap-3">
+                {!user?.developerModeEnabled && <Field className="min-w-[220px] flex-1" required {...developerCheck} />}
+                <button type="submit" className="btn btn-quiet">
+                  {user?.developerModeEnabled ? 'Turn it off' : 'Turn it on'}
                 </button>
               </form>
             </section>
 
-            {/* Session & Account Deletion */}
-            <section className="surface border-need/40 p-6">
-              <h2 className="font-title text-sm font-semibold text-need">
-                Session &amp; Account Termination
-              </h2>
+            <section>
+              <h2 className="font-title text-[22px] font-semibold">Leave</h2>
               <div className="mt-4 flex flex-wrap gap-3">
                 <button
                   type="button"
@@ -434,14 +275,10 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                   }}
                   className="btn btn-quiet"
                 >
-                  Log out of all devices
+                  Log out on all devices
                 </button>
-                <button
-                  type="button"
-                  onClick={handleDeleteAccount}
-                  className="rounded border border-need bg-need/15 px-4 py-2 text-xs font-semibold text-need"
-                >
-                  Delete account &amp; data
+                <button type="button" onClick={() => void handleDeleteAccount()} className="btn btn-need">
+                  Delete account and data
                 </button>
               </div>
             </section>

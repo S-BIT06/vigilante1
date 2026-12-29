@@ -153,6 +153,13 @@
   .btn-need:hover:not(:disabled) {
     background: color-mix(in srgb, var(--need) 12%, transparent);
   }
+  .check {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 3px;
+    accent-color: var(--fill);
+  }
   .icon-btn {
     display: grid;
     place-items: center;
@@ -252,6 +259,9 @@
   @media (max-width: 640px) {
     .table .wide-only {
       display: none;
+    }
+    .table :is(th, td) {
+      padding-right: 10px;
     }
   }
   .arrive {

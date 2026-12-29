@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
-import { apiRequest } from '../lib/api';
+import { Field, Notice } from '../components/ui/Field';
+import { DiffViewer } from '../components/ui/DiffViewer';
+import { PageHead } from '../components/ui/PageHead';
 import { StatePanel } from '../components/ui/StatePanel';
+import { apiRequest } from '../lib/api';
+import { plural } from '../lib/format';
 
 interface PullRequestItem {
   id: string;
   repoFullName: string;
-  branchName: string;
   title: string;
   status: string;
   githubUrl: string | null;
+  githubPrNumber: number | null;
   rejectionReason: string | null;
   evidence: {
     whatChanged: string;
@@ -23,222 +26,194 @@ interface PullRequestItem {
   };
 }
 
-export const PullRequestsPage: React.FC = () => {
-  const [filter, setFilter] = useState<'all' | 'ready' | 'needs_you' | 'merged' | 'closed'>('all');
-  const [prs, setPrs] = useState<PullRequestItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [rejectingId, setRejectingId] = useState<string | null>(null);
-  const [reasonInput, setReasonInput] = useState('');
+const FILTERS = [
+  { key: 'ready', label: 'To review' },
+  { key: 'needs_you', label: 'Needs you' },
+  { key: 'merged', label: 'Merged' },
+  { key: 'closed', label: 'Closed' },
+  { key: 'all', label: 'All' },
+];
+const STATUS: Record<string, string> = { ready: 'To review', needs_you: 'Needs you', merged: 'Merged', closed: 'Closed', rejected: 'Turned down' };
 
-  const loadPrs = useCallback(async () => {
-    setLoading(true);
+const messageOf = (err: unknown, otherwise: string) => (err instanceof Error ? err.message : otherwise);
+
+const Checks: React.FC<{ evidence: PullRequestItem['evidence'] }> = ({ evidence }) => {
+  const checks: Array<[ok: boolean, text: string]> = [
+    evidence.untested ? [false, 'No test covers this file'] : [evidence.testsPassed, evidence.testsPassed ? 'Tests passed' : 'Tests failed'],
+    [evidence.qualityGate === 'OK', evidence.qualityGate === 'OK' ? 'SonarQube check passed' : `SonarQube check: ${evidence.qualityGate}`],
+    [evidence.issueGone, evidence.issueGone ? 'The issue is gone' : 'The issue is still there'],
+  ];
+  return (
+    <ul className="flex flex-wrap gap-x-7 gap-y-1.5">
+      {checks.map(([ok, text]) => (
+        <li key={text} className={`flex items-center gap-2 ${ok ? '' : 'text-need'}`}>
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            {ok ? <path d="M1.5 7.5L5.5 11.5L12.5 3" stroke="var(--gold)" strokeWidth="2.2" /> : <path d="M7 1L13.5 12.5H.5Z" fill="var(--need)" />}
+          </svg>
+          {text}
+        </li>
+      ))}
+    </ul>
+  );
+};
+
+const PullRequestCard: React.FC<{ pr: PullRequestItem; onChanged: () => Promise<void> }> = ({ pr, onChanged }) => {
+  const [open, setOpen] = useState<'change' | 'reject' | null>(null);
+  const [diff, setDiff] = useState<string | null>();
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const attempt = async (what: () => Promise<unknown>, otherwise: string) => {
+    setBusy(true);
     setError(null);
     try {
-      const res = await apiRequest<{ pullRequests: PullRequestItem[] }>(
-        `/api/pull-requests?status=${filter}`,
-      );
-      setPrs(res.pullRequests);
+      await what();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load pull requests.');
+      setError(messageOf(err, otherwise));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
-  }, [filter]);
-
-  useEffect(() => {
-    void loadPrs();
-  }, [loadPrs]);
-
-  const handleSync = async (id: string) => {
-    await apiRequest(`/api/pull-requests/${id}/sync`, { method: 'POST', body: '{}' });
-    await loadPrs();
   };
-
-  const handleRejectSubmit = async (id: string) => {
-    if (!reasonInput.trim()) return;
-    await apiRequest(`/api/pull-requests/${id}/reject`, {
-      method: 'POST',
-      body: JSON.stringify({ reason: reasonInput }),
-    });
-    setRejectingId(null);
-    setReasonInput('');
-    await loadPrs();
+  const showChange = () => {
+    setOpen(open === 'change' ? null : 'change');
+    if (diff !== undefined || open === 'change') return;
+    void attempt(async () => {
+      setDiff((await apiRequest<{ diff: string | null }>(`/api/pull-requests/${pr.id}/changes`)).diff);
+    }, 'The change could not be loaded.');
   };
+  const sync = () =>
+    attempt(async () => {
+      await apiRequest(`/api/pull-requests/${pr.id}/sync`, { method: 'POST', body: '{}' });
+      await onChanged();
+    }, 'GitHub could not be asked.');
+  const reject = (e: React.FormEvent) => {
+    e.preventDefault();
+    void attempt(async () => {
+      await apiRequest(`/api/pull-requests/${pr.id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) });
+      await onChanged();
+    }, 'The pull request could not be turned down.');
+  };
+  const decided = pr.status === 'rejected' || pr.status === 'merged' || pr.status === 'closed';
 
   return (
-    <div className="page">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="page-title">
-            Pull Requests
-          </h1>
-          <p className="mt-1 text-xs text-soft">
-            Vigilante never merges automatically. Review evidence below and approve directly on GitHub.
+    <article className="border-b border-line py-8 first:pt-0 last:border-0">
+      <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
+        <div className="min-w-0 flex-[1_1_420px]">
+          <p className="text-soft">
+            {pr.repoFullName}
+            {pr.githubPrNumber ? `, number ${pr.githubPrNumber}` : ''}
           </p>
+          <h2 className="font-title mt-1 text-[22px] font-semibold leading-snug [overflow-wrap:anywhere]">{pr.title}</h2>
         </div>
+        <span className={`font-semibold ${decided ? 'text-soft' : 'text-gold'}`}>{STATUS[pr.status] ?? pr.status}</span>
+      </div>
+      <p className="mt-3 max-w-[80ch]">{pr.evidence.whatChanged}</p>
+      <p className="mt-1 max-w-[80ch] text-soft">{pr.evidence.whySafe}</p>
+      <div className="mt-4">
+        <Checks evidence={pr.evidence} />
+      </div>
+      {pr.rejectionReason && <p className="mt-4 text-need">You turned this kind of fix down: {pr.rejectionReason}</p>}
 
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Pull request status filter">
-          {[
-            { key: 'all', label: 'All' },
-            { key: 'ready', label: 'Ready' },
-            { key: 'needs_you', label: 'Needs you' },
-            { key: 'merged', label: 'Merged' },
-            { key: 'closed', label: 'Closed' },
-          ].map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={filter === tab.key}
-              onClick={() => setFilter(tab.key as typeof filter)}
-              className={`px-3 py-1.5 tabular-nums text-xs  ${
-                filter === tab.key
-                  ? 'border border-fill bg-fill/15 text-gold'
-                  : 'border border-line bg-panel text-soft hover:text-ink'
-              }`}
-            >
-              {tab.label}
+      <div className="mt-5 flex flex-wrap gap-3">
+        {pr.githubUrl && (
+          <a href={pr.githubUrl} target="_blank" rel="noreferrer" className={`btn ${decided ? 'btn-quiet' : 'btn-gold'}`}>
+            {decided ? 'Open on GitHub' : 'Review on GitHub'}
+          </a>
+        )}
+        <button type="button" aria-expanded={open === 'change'} onClick={showChange} className="btn btn-quiet">
+          {open === 'change' ? 'Hide the change' : 'See the change'}
+        </button>
+        {!decided && (
+          <>
+            <button type="button" disabled={busy} onClick={() => void sync()} className="btn btn-quiet">
+              Update from GitHub
             </button>
-          ))}
-        </div>
+            <button type="button" aria-expanded={open === 'reject'} onClick={() => setOpen(open === 'reject' ? null : 'reject')} className="btn btn-need">
+              Turn down
+            </button>
+          </>
+        )}
       </div>
 
+      {error && (
+        <div className="mt-5">
+          <Notice kind="need">{error}</Notice>
+        </div>
+      )}
+      {open === 'change' && diff !== undefined && (
+        <div className="arrive mt-5">
+          {diff ? <DiffViewer diffText={diff} /> : <p className="text-soft">The change can only be seen on GitHub.</p>}
+        </div>
+      )}
+      {open === 'reject' && (
+        <form onSubmit={reject} className="arrive surface mt-5 max-w-[760px] p-6">
+          <Field
+            label="Why should Vigilante stop fixing this?"
+            required
+            value={reason}
+            onChange={setReason}
+            hint={`This closes the pull request on GitHub and switches its rules off for ${pr.repoFullName}.`}
+          />
+          <button type="submit" disabled={busy || !reason.trim()} className="btn btn-need mt-4">
+            Close it and stop this kind of fix
+          </button>
+        </form>
+      )}
+    </article>
+  );
+};
+
+export const PullRequestsPage: React.FC = () => {
+  const [filter, setFilter] = useState('ready');
+  const [prs, setPrs] = useState<PullRequestItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setPrs((await apiRequest<{ pullRequests: PullRequestItem[] }>('/api/pull-requests')).pullRequests);
+    } catch (err) {
+      setError(messageOf(err, 'The pull requests could not be loaded.'));
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const inFilter = (key: string) => (prs ?? []).filter(({ status }) => key === 'all' || status === key || (key === 'closed' && status === 'rejected'));
+  const shown = inFilter(filter);
+  const waiting = inFilter('ready').length;
+  return (
+    <div className="page">
+      <PageHead
+        title={prs && waiting > 0 ? `${plural(waiting, 'fix', 'fixes')} to review` : 'Pull requests'}
+        text="Every fix is a draft on GitHub. Vigilante never merges one, only you do."
+      />
+      <div className="mb-10 flex flex-wrap gap-2" role="group" aria-label="Which pull requests to show">
+        {FILTERS.map(({ key, label }) => (
+          <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className="choice">
+            {label}
+            {prs && <span className="ml-2 tabular-nums">{inFilter(key).length}</span>}
+          </button>
+        ))}
+      </div>
       <StatePanel
-        loading={loading}
+        loading={!prs && !error}
         error={error}
-        onRetry={loadPrs}
-        empty={prs.length === 0}
-        emptyTitle="No pull requests in this view"
-        emptyDescription="Verified pull requests opened by Omega & Tirion will appear here with full test & quality-gate evidence."
+        onRetry={() => void load()}
+        empty={shown.length === 0}
+        emptyTitle={filter === 'ready' ? 'Nothing to review' : 'No pull requests here'}
+        emptyDescription="The fixes of your next shift appear here, each with its checks."
         emptyAction={
-          <Link
-            to="/night-shifts/new"
-            className="btn btn-gold"
-          >
-            Start night shift
+          <Link to="/night-shifts/new" className="btn btn-gold">
+            Start a shift
           </Link>
         }
       >
-        <div className="space-y-4">
-          {prs.map((pr) => (
-            <article key={pr.id} className="surface p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2 tabular-nums text-xs">
-                    <span className="text-gold">{pr.repoFullName}</span>
-                    <span className="text-soft">·</span>
-                    <span className="text-soft">{pr.branchName}</span>
-                    <span className="rounded border border-line px-2 py-0.5 text-xs text-gold">
-                      {pr.status}
-                    </span>
-                  </div>
-                  <h2 className="font-title mt-2 text-lg font-semibold text-ink">
-                    {pr.title}
-                  </h2>
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {pr.githubUrl && (
-                    <a
-                      href={pr.githubUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-gold"
-                    >
-                      Review on GitHub <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleSync(pr.id)}
-                    className="btn btn-quiet"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 text-gold" /> Sync
-                  </button>
-                  {pr.status !== 'rejected' && (
-                    <button
-                      type="button"
-                      onClick={() => setRejectingId(rejectingId === pr.id ? null : pr.id)}
-                      className="rounded border border-need/50 bg-need/10 px-3 py-2 tabular-nums text-xs text-need hover:bg-need/20"
-                    >
-                      Reject with reason
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-4 grid gap-4 border-t border-line pt-4 md:grid-cols-2 text-xs">
-                <div>
-                  <span className="tabular-nums text-soft">
-                    What Changed
-                  </span>
-                  <p className="mt-1 text-ink">{pr.evidence.whatChanged}</p>
-                </div>
-                <div>
-                  <span className="tabular-nums text-soft">
-                    Why It Is Safe
-                  </span>
-                  <p className="mt-1 text-soft">{pr.evidence.whySafe}</p>
-                </div>
-              </div>
-
-              <div className="mt-4 flex flex-wrap gap-3 tabular-nums text-xs">
-                {pr.evidence.untested ? (
-                  <span className="flex items-center gap-1 text-gold">
-                    <AlertTriangle className="h-3.5 w-3.5" /> No test covers this file
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-1 text-gold">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> Tests:{' '}
-                    {pr.evidence.testsPassed ? 'Pass' : 'Fail'}
-                  </span>
-                )}
-                <span className="flex items-center gap-1 text-gold">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Quality Gate: {pr.evidence.qualityGate}
-                </span>
-                <span className="flex items-center gap-1 text-gold">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Issue Gone:{' '}
-                  {pr.evidence.issueGone ? 'Verified' : 'No'}
-                </span>
-              </div>
-
-              {pr.rejectionReason && (
-                <div className="rounded mt-4 flex items-center gap-2 border border-need/40 bg-need/10 p-3 text-xs text-need">
-                  <ShieldAlert className="h-4 w-4 shrink-0" />
-                  <span>Suppressed for this repository: {pr.rejectionReason}</span>
-                </div>
-              )}
-
-              {rejectingId === pr.id && (
-                <div className="rounded mt-4 border border-line bg-page p-4">
-                  <label className="block tabular-nums text-xs text-gold">
-                    Why should Vigilante stop proposing this kind of fix on {pr.repoFullName}?
-                  </label>
-                  <p className="mt-1 text-xs text-soft">
-                    This closes the pull request on GitHub and switches its rules off for this repository.
-                  </p>
-                  <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                    <input
-                      type="text"
-                      value={reasonInput}
-                      onChange={(e) => setReasonInput(e.target.value)}
-                      placeholder="e.g., Intentional side-effect or rule noisy in legacy files"
-                      className="rounded flex-1 border border-line bg-page px-3 py-2 text-xs text-ink"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleRejectSubmit(pr.id)}
-                      className="rounded border border-need bg-need/20 px-4 py-2 text-xs font-semibold text-need"
-                    >
-                      Confirm rejection
-                    </button>
-                  </div>
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
+        {shown.map((pr) => (
+          <PullRequestCard key={pr.id} pr={pr} onChanged={load} />
+        ))}
       </StatePanel>
     </div>
   );

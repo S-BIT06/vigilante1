@@ -49,7 +49,7 @@ export function evaluatePasswordStrength(
       tip:
         warning ||
         firstSuggestion ||
-        'Add more uncommon words or length (minimum 8 characters, avoid common phrases).',
+        'Make it longer, with less common words.',
       submittable: false,
     };
   }
@@ -62,7 +62,7 @@ export function evaluatePasswordStrength(
       color: 'var(--gold)',
       tip:
         firstSuggestion ||
-        'Add another unrelated word or symbol to reach Strong obsidian-gold security.',
+        'Add another unrelated word or symbol to make it strong.',
       submittable: true,
     };
   }
@@ -72,7 +72,7 @@ export function evaluatePasswordStrength(
     label: 'Strong',
     progress: 1,
     color: 'var(--gold)',
-    tip: 'Strong passphrase — ready for Vigilante.',
+    tip: 'This is a strong password.',
     submittable: true,
   };
 }

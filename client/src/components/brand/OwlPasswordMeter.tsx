@@ -35,12 +35,7 @@ const OwlGauge: React.FC<{ progress: number; color: string; animate: boolean }> 
   );
 };
 
-/**
- * Displays the supplied Vigilante owl SVG surrounded by a circular progress ring.
- * Both the ring and the clipped interior of the owl fill synchronously as the
- * password strength increases (Weak = red 1/3, Not bad = amber 2/3, Strong = gold 3/3).
- * Never logs or transmits the password.
- */
+/** The owl fills up, inside a ring that closes, as the password gets stronger. */
 export const OwlPasswordMeter: React.FC<OwlPasswordMeterProps> = ({
   password,
   userInputs = [],
@@ -109,12 +104,12 @@ export const OwlPasswordMeter: React.FC<OwlPasswordMeterProps> = ({
 
       <div className="flex flex-1 flex-col gap-1.5 text-center sm:text-left">
         <div className="flex items-center justify-center gap-2 sm:justify-start">
-          <span className="text-xs tabular-nums text-soft">
+          <span className="text-soft">
             Strength
           </span>
           <span
             data-testid="password-strength-label"
-            className="text-xs tabular-nums font-semibold"
+            className="font-semibold"
             style={{ color: strength.level === 'empty' ? 'var(--soft)' : strength.color }}
           >
             {strength.label}
@@ -137,7 +132,7 @@ export const OwlPasswordMeter: React.FC<OwlPasswordMeterProps> = ({
           })}
         </div>
 
-        <p className="text-xs leading-relaxed text-soft">{strength.tip}</p>
+        <p className="text-sm text-soft">{strength.tip}</p>
       </div>
     </div>
   );

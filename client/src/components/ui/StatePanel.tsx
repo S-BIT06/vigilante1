@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Inbox, Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 
 interface StatePanelProps {
   loading?: boolean;
@@ -24,7 +24,7 @@ export const StatePanel: React.FC<StatePanelProps> = ({
   emptyTitle = 'Nothing here yet',
   emptyDescription,
   emptyAction,
-  loadingLabel = 'Synchronizing telemetry…',
+  loadingLabel = 'Loading…',
   children,
 }) => {
   if (loading) {
@@ -35,7 +35,7 @@ export const StatePanel: React.FC<StatePanelProps> = ({
         className="surface flex flex-col items-center justify-center gap-3 p-10 text-center"
       >
         <Loader2 className="h-6 w-6 animate-spin text-gold" />
-        <p className="tabular-nums text-xs text-soft">
+        <p className="text-soft">
           {loadingLabel}
         </p>
       </div>
@@ -52,10 +52,10 @@ export const StatePanel: React.FC<StatePanelProps> = ({
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-need" />
             <div>
-              <h2 className="font-title text-sm font-semibold text-ink">
-                Unable to load this view
+              <h2 className="font-title text-lg font-semibold text-ink">
+                This page could not be loaded
               </h2>
-              <p className="mt-1 text-sm text-soft">{error}</p>
+              <p className="mt-1 text-soft">{error}</p>
             </div>
           </div>
           {onRetry && (
@@ -74,15 +74,12 @@ export const StatePanel: React.FC<StatePanelProps> = ({
 
   if (empty) {
     return (
-      <div className="surface flex flex-col items-center justify-center gap-3 p-10 text-center">
-        <div className="rounded flex h-11 w-11 items-center justify-center border border-line bg-page">
-          <Inbox className="h-5 w-5 text-gold" />
-        </div>
-        <h2 className="font-title text-base font-semibold text-ink">
+      <div className="surface flex flex-col items-start gap-3 p-8">
+        <h2 className="font-title text-[22px] font-semibold text-ink">
           {emptyTitle}
         </h2>
         {emptyDescription && (
-          <p className="max-w-lg text-sm leading-relaxed text-soft">{emptyDescription}</p>
+          <p className="max-w-[70ch] text-soft">{emptyDescription}</p>
         )}
         {emptyAction && <div className="mt-2">{emptyAction}</div>}
       </div>

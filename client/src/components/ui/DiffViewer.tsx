@@ -1,8 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 
 interface DiffViewerProps {
   diffText: string;
-  filePath: string;
 }
 
 interface ParsedLine {
@@ -46,124 +45,30 @@ function parseUnifiedDiff(diffText: string): ParsedLine[] {
   return out;
 }
 
-export const DiffViewer: React.FC<DiffViewerProps> = ({ diffText, filePath }) => {
-  const [mode, setMode] = useState<'unified' | 'split'>('unified');
-  const parsed = useMemo(() => parseUnifiedDiff(diffText || ''), [diffText]);
-
-  if (!diffText) {
-    return (
-      <div className="surface p-4 tabular-nums text-xs text-soft">
-        No patch generated for {filePath}.
-      </div>
-    );
-  }
-
+/** One change of a file, with its line numbers. */
+export const DiffViewer: React.FC<DiffViewerProps> = ({ diffText }) => {
+  const lines = useMemo(() => parseUnifiedDiff(diffText).filter(({ type }) => type !== 'header'), [diffText]);
   return (
-    <div className="surface overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel px-4 py-2.5">
-        <span className="tabular-nums text-xs text-ink">{filePath}</span>
-        <div className="flex items-center gap-1" role="group" aria-label="Diff view mode">
-          <button
-            type="button"
-            onClick={() => setMode('unified')}
-            aria-pressed={mode === 'unified'}
-            className={`px-2.5 py-1 tabular-nums text-xs   ${
-              mode === 'unified'
-                ? 'border border-fill bg-fill/15 text-gold'
-                : 'border border-line text-soft hover:text-ink'
-            }`}
-          >
-            Unified
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('split')}
-            aria-pressed={mode === 'split'}
-            className={`px-2.5 py-1 tabular-nums text-xs   ${
-              mode === 'split'
-                ? 'border border-fill bg-fill/15 text-gold'
-                : 'border border-line text-soft hover:text-ink'
-            }`}
-          >
-            Side-by-side
-          </button>
-        </div>
+    <div className="overflow-x-auto rounded border border-line font-mono text-sm leading-7">
+      <div className="min-w-max py-2">
+        {lines.map(({ type, text, oldNum, newNum }, i) =>
+          type === 'hunk' ? (
+            i > 0 && <div key={i} className="my-2 border-t border-line" />
+          ) : (
+            <div
+              key={i}
+              className={`grid grid-cols-[3.2rem_3.2rem_1.6rem_1fr] whitespace-pre pr-4 ${
+                type === 'add' ? 'bg-fill/20 text-gold' : type === 'del' ? 'bg-need/10 text-need' : 'text-soft'
+              }`}
+            >
+              <span className="select-none pr-3 text-right text-soft">{oldNum}</span>
+              <span className="select-none pr-3 text-right text-soft">{newNum}</span>
+              <span className="select-none">{type === 'add' ? '+' : type === 'del' ? '-' : ''}</span>
+              <span>{text}</span>
+            </div>
+          ),
+        )}
       </div>
-
-      {mode === 'unified' ? (
-        <div className="overflow-x-auto tabular-nums text-xs leading-6">
-          {parsed.map((line, i) => {
-            const bg =
-              line.type === 'add'
-                ? 'bg-fill/10 text-gold'
-                : line.type === 'del'
-                ? 'bg-need/10 text-need'
-                : line.type === 'hunk'
-                ? 'bg-panel text-soft'
-                : line.type === 'header'
-                ? 'text-soft'
-                : 'text-ink';
-            const sign = line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ';
-            return (
-              <div key={i} className={`flex whitespace-pre px-3 ${bg}`}>
-                <span className="w-10 shrink-0 select-none text-right pr-2 text-soft">
-                  {line.oldNum ?? ''}
-                </span>
-                <span className="w-10 shrink-0 select-none text-right pr-3 text-soft">
-                  {line.newNum ?? ''}
-                </span>
-                <span className="w-4 shrink-0 select-none">{sign}</span>
-                <span>{line.text}</span>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 overflow-x-auto tabular-nums text-xs leading-6 md:grid-cols-2">
-          <div className="border-b border-line md:border-b-0 md:border-r">
-            {parsed
-              .filter((l) => l.type !== 'add')
-              .map((line, i) => (
-                <div
-                  key={i}
-                  className={`flex whitespace-pre px-3 ${
-                    line.type === 'del'
-                      ? 'bg-need/10 text-need'
-                      : line.type === 'hunk'
-                      ? 'bg-panel text-soft'
-                      : 'text-soft'
-                  }`}
-                >
-                  <span className="w-10 shrink-0 select-none pr-3 text-right opacity-50">
-                    {line.oldNum ?? ''}
-                  </span>
-                  <span>{line.text}</span>
-                </div>
-              ))}
-          </div>
-          <div>
-            {parsed
-              .filter((l) => l.type !== 'del')
-              .map((line, i) => (
-                <div
-                  key={i}
-                  className={`flex whitespace-pre px-3 ${
-                    line.type === 'add'
-                      ? 'bg-fill/10 text-gold'
-                      : line.type === 'hunk'
-                      ? 'bg-panel text-soft'
-                      : 'text-ink'
-                  }`}
-                >
-                  <span className="w-10 shrink-0 select-none pr-3 text-right opacity-50">
-                    {line.newNum ?? ''}
-                  </span>
-                  <span>{line.text}</span>
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 };
