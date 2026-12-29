@@ -30,7 +30,7 @@ export function evaluatePasswordStrength(
       level: 'empty',
       label: 'Enter a password',
       progress: 0,
-      color: '#3F3421',
+      color: 'var(--line)',
       tip: 'Use at least 12 characters with mixed words or symbols.',
       submittable: false,
     };
@@ -45,11 +45,11 @@ export function evaluatePasswordStrength(
       level: 'weak',
       label: 'Weak',
       progress: 1 / 3,
-      color: '#E05A5A',
+      color: 'var(--need)',
       tip:
         warning ||
         firstSuggestion ||
-        'Add more uncommon words or length (minimum 8 characters, avoid common phrases).',
+        'Make it longer, with less common words.',
       submittable: false,
     };
   }
@@ -59,10 +59,10 @@ export function evaluatePasswordStrength(
       level: 'not_bad',
       label: 'Not bad',
       progress: 2 / 3,
-      color: '#F5A642',
+      color: 'var(--gold)',
       tip:
         firstSuggestion ||
-        'Add another unrelated word or symbol to reach Strong obsidian-gold security.',
+        'Add another unrelated word or symbol to make it strong.',
       submittable: true,
     };
   }
@@ -71,8 +71,8 @@ export function evaluatePasswordStrength(
     level: 'strong',
     label: 'Strong',
     progress: 1,
-    color: '#FFD07B',
-    tip: 'Strong passphrase — ready for Vigilante.',
+    color: 'var(--gold)',
+    tip: 'This is a strong password.',
     submittable: true,
   };
 }

@@ -1,9 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
-import type { PreScanCheckItem, PreScanIssueBucket } from '@vigilante/shared';
+import { ChevronDown } from 'lucide-react';
+import { SAFE_SONAR_RULES, type PreScanCheckItem, type PreScanIssueBucket } from '@vigilante/shared';
 import { apiRequest } from '../lib/api';
+import { PageHead } from '../components/ui/PageHead';
 import { StatePanel } from '../components/ui/StatePanel';
+import { dayAndTime, duration, plural } from '../lib/format';
+
+const RULE_NAMES = new Map<string, string>(SAFE_SONAR_RULES.map((rule) => [rule.key, rule.name]));
+const STATUS = { pass: 'Ready', warning: 'Worth a look', fail: 'In the way' };
+const ORDER = { fail: 0, warning: 1, pass: 2 };
 
 interface PreScanRecord {
   id: string;
@@ -27,6 +33,7 @@ export const PreScanPage: React.FC = () => {
 
   const [repoId, setRepoId] = useState<string | null>(repoIdParam);
   const [repoFullName, setRepoFullName] = useState<string>('');
+  const [repos, setRepos] = useState<Array<{ id: string; fullName: string }>>([]);
   const [scan, setScan] = useState<PreScanRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
@@ -39,6 +46,7 @@ export const PreScanPage: React.FC = () => {
       const reposRes = await apiRequest<{
         repositories: Array<{ id: string; fullName: string }>;
       }>('/api/repositories');
+      setRepos(reposRes.repositories);
       const target =
         reposRes.repositories.find((r) => r.id === repoIdParam) ?? reposRes.repositories[0];
       if (!target) {
@@ -55,7 +63,7 @@ export const PreScanPage: React.FC = () => {
       );
       setScan(latest.prescan);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load pre-scan status.');
+      setError(err instanceof Error ? err.message : 'The check could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -76,213 +84,120 @@ export const PreScanPage: React.FC = () => {
       );
       setScan(res.prescan);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Pre-scan execution failed.');
+      setError(err instanceof Error ? err.message : 'The repository could not be checked.');
     } finally {
       setRunning(false);
     }
   };
 
+  const blockers = scan?.checks.filter(({ status }) => status !== 'pass').length ?? 0;
+  const checks = [...(scan?.checks ?? [])].sort((a, b) => ORDER[a.status] - ORDER[b.status]);
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
-            Pre-Flight Diagnostics
-          </span>
-          <h1 className="font-display mt-1 text-2xl tracking-[0.14em] text-[#F5F2EB]">
-            Pre-Scan {repoFullName ? `· ${repoFullName}` : ''}
-          </h1>
-        </div>
-        {repoId && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={runCheckAgain}
-              disabled={running}
-              className="chamfer-sm obsidian-btn flex items-center gap-2 px-4 py-2 text-xs uppercase tracking-[0.14em]"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#D4A24C] ${running ? 'animate-spin' : ''}`} />
-              {running ? 'Checking…' : 'Check again'}
+    <div className="page">
+      <PageHead
+        title={scan ? `${plural(scan.issuesSummary.totalIssues, 'issue')} can be fixed` : 'Check a repository'}
+        text={
+          scan
+            ? `${repoFullName}, checked ${dayAndTime(scan.createdAt)}. ${blockers === 0 ? 'Nothing is in the way of a shift.' : `${plural(blockers, 'thing')} to look at below.`}`
+            : 'This shows what a shift would fix, and whether anything is in the way. Nothing is changed.'
+        }
+      >
+        {repoId && !loading && (
+          <>
+            {scan && (
+              <button type="button" onClick={() => navigate(`/night-shifts/new?repoId=${repoId}`)} className="btn btn-gold">
+                Start a shift
+              </button>
+            )}
+            <button type="button" onClick={runCheckAgain} disabled={running} className={`btn ${scan ? 'btn-quiet' : 'btn-gold'}`}>
+              {running ? 'Checking…' : scan ? 'Check again' : `Check ${repoFullName}`}
             </button>
-            <button
-              type="button"
-              onClick={() => navigate(`/night-shifts/new?repoId=${repoId}`)}
-              className="chamfer-sm gold-btn px-5 py-2 text-xs uppercase tracking-[0.14em]"
-            >
-              Configure Night Shift
-            </button>
-          </div>
+          </>
         )}
-      </div>
+      </PageHead>
+
+      {repos.length > 1 && (
+        <div className="mb-10 flex flex-wrap gap-2" role="group" aria-label="Which repository to check">
+          {repos.map((r) => (
+            <button key={r.id} type="button" aria-pressed={r.id === repoId} disabled={running} onClick={() => navigate(`/prescan?repoId=${r.id}`)} className="choice">
+              {r.fullName}
+            </button>
+          ))}
+        </div>
+      )}
 
       <StatePanel
         loading={loading}
         error={error}
         onRetry={loadLatest}
         empty={!repoId}
-        emptyTitle="No repository selected"
-        emptyDescription="Connect a GitHub repository first so Vigilante can run the 7-point pre-scan checklist."
+        emptyTitle="Connect a repository first"
+        emptyDescription="Then you can see what Vigilante would fix in it."
         emptyAction={
-          <Link
-            to="/setup"
-            className="chamfer-sm gold-btn inline-block px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
-          >
-            Go to Setup Wizard
+          <Link to="/setup" className="btn btn-gold">
+            Connect a repository
           </Link>
         }
       >
-        {!scan ? (
-          <div className="hud-panel chamfer-box p-8 text-center">
-            <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
-              Ready to scan {repoFullName}
-            </h2>
-            <p className="mt-2 text-sm text-[#9A968E]">
-              Check access, tokens, tests, branch protection, your server, and what a shift would
-              fix.
-            </p>
-            <button
-              type="button"
-              onClick={runCheckAgain}
-              disabled={running}
-              className="chamfer-sm gold-btn mt-5 px-6 py-3 text-xs uppercase tracking-[0.16em]"
-            >
-              {running ? 'Scanning…' : 'Run live pre-scan'}
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {/* 7-Item Checklist */}
-            <section className="hud-panel chamfer-box p-6">
-              <div className="mb-4 flex items-center justify-between">
-                <h2 className="font-heading text-base font-semibold uppercase tracking-[0.12em] text-[#F5F2EB]">
-                  Readiness Checklist
-                </h2>
-                <span className="font-mono-tabular text-xs text-[#8F703B]">
-                  {new Date(scan.createdAt).toLocaleString()}
-                </span>
-              </div>
-
-              <div className="divide-y divide-[#22201C]">
-                {scan.checks.map((item) => (
-                  <div
-                    key={item.key}
-                    className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-start sm:justify-between"
-                  >
-                    <div className="flex items-start gap-3">
-                      {item.status === 'pass' ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#34D399]" />
-                      ) : item.status === 'warning' ? (
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F5A642]" />
-                      ) : (
-                        <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E05A5A]" />
-                      )}
-                      <div>
-                        <div className="text-sm font-medium text-[#F5F2EB]">{item.label}</div>
-                        <p className="mt-0.5 text-xs text-[#9A968E]">{item.detail}</p>
-                        {item.status !== 'pass' && (
-                          <p className="mt-1 font-mono-tabular text-[11px] text-[#FFD07B]">
-                            Fix: {item.fixGuidance}
-                          </p>
-                        )}
-                      </div>
+        {scan && (
+          <div className="grid items-start gap-x-14 gap-y-12 lg:grid-cols-2">
+            <section>
+              <h2 className="font-title text-[22px] font-semibold">Is everything ready?</h2>
+              <ul className="mt-2">
+                {checks.map((item) => (
+                  <li key={item.key} className="grid grid-cols-[26px_1fr] border-b border-line py-4 last:border-0">
+                    <svg width="16" height="16" viewBox="0 0 14 14" fill="none" role="img" aria-label={STATUS[item.status]} className="mt-1">
+                      {item.status === 'pass' && <path d="M1.5 7.5L5.5 11.5L12.5 3" stroke="var(--gold)" strokeWidth="2.2" />}
+                      {item.status === 'warning' && <path d="M7 2.2L12.3 11.8H1.7Z" stroke="var(--gold)" strokeWidth="1.6" />}
+                      {item.status === 'fail' && <path d="M7 1L13.5 12.5H.5Z" fill="var(--need)" />}
+                    </svg>
+                    <div className="min-w-0 [overflow-wrap:anywhere]">
+                      <div className={`font-semibold ${item.status === 'fail' ? 'text-need' : ''}`}>{item.label}</div>
+                      <p className="text-soft">{item.detail}</p>
+                      {item.status !== 'pass' && <p className="mt-1">{item.fixGuidance}</p>}
                     </div>
-                    <span
-                      className="shrink-0 self-start border px-2 py-0.5 font-mono-tabular text-[10px] uppercase tracking-wider"
-                      style={{
-                        borderColor:
-                          item.status === 'pass'
-                            ? '#34D399'
-                            : item.status === 'warning'
-                            ? '#F5A642'
-                            : '#E05A5A',
-                        color:
-                          item.status === 'pass'
-                            ? '#34D399'
-                            : item.status === 'warning'
-                            ? '#F5A642'
-                            : '#E05A5A',
-                      }}
-                    >
-                      {item.status}
-                    </span>
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </section>
 
-            {/* Safe Issues Found & Cost Estimate */}
-            <section className="grid gap-4 sm:grid-cols-3">
-              <div className="hud-card chamfer-sm p-5">
-                <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#8F703B]">
-                  Safe Issues Found
-                </div>
-                <div className="font-mono-tabular mt-2 text-3xl font-semibold text-[#FFD07B]">
-                  {scan.issuesSummary.totalIssues}
-                </div>
-              </div>
-              <div className="hud-card chamfer-sm p-5">
-                <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#8F703B]">
-                  Estimated Time
-                </div>
-                <div className="font-mono-tabular mt-2 text-3xl font-semibold text-[#F5F2EB]">
-                  {scan.estimatedMinutes} min
-                </div>
-              </div>
-              <div className="hud-card chamfer-sm p-5">
-                <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#8F703B]">
-                  Estimated Cost
-                </div>
-                <div className="font-mono-tabular mt-2 text-3xl font-semibold text-[#D4A24C]">
-                  ${scan.estimatedCostUsd.toFixed(3)}
-                </div>
-              </div>
-            </section>
-
-            {/* Breakdown by Rule & File */}
-            <section className="hud-panel chamfer-box p-6">
-              <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
-                Safe Issues by Rule &amp; File
-              </h2>
+            <section className="min-w-0">
+              <h2 className="font-title text-[22px] font-semibold">What would be fixed</h2>
               {scan.issuesSummary.buckets.length === 0 ? (
-                <p className="mt-3 text-sm text-[#9A968E]">
-                  Zero open issues matched your allowed rules (or SonarQube has not analyzed this
-                  branch yet).
-                </p>
+                <p className="mt-4 text-soft">No open issue matches your allowed rules, or SonarQube has not scanned this branch yet.</p>
               ) : (
-                <div className="mt-4 space-y-3">
-                  {scan.issuesSummary.buckets.map((b) => (
-                    <div key={b.rule} className="border border-[#22201C] bg-[#09090B] p-4">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono-tabular text-xs font-semibold text-[#D4A24C]">
-                          {b.rule}
-                        </span>
-                        <span className="font-mono-tabular text-xs text-[#F5F2EB]">
-                          {b.count} issue{b.count === 1 ? '' : 's'}
-                        </span>
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {b.files.map((f) => (
-                          <span
-                            key={f}
-                            className="border border-[#22201C] bg-[#111113] px-2 py-0.5 font-mono-tabular text-[11px] text-[#9A968E]"
-                          >
-                            {f}
+                <>
+                  <p className="mt-2 text-soft">
+                    About {duration(scan.estimatedMinutes)} and ${scan.estimatedCostUsd.toFixed(2)} of model cost.
+                  </p>
+                  <div className="mt-2">
+                    {scan.issuesSummary.buckets.map(({ rule, count, files }) => (
+                      <details key={rule} className="group border-b border-line last:border-0">
+                        <summary className="flex list-none items-center justify-between gap-4 py-4 [&::-webkit-details-marker]:hidden">
+                          <span>
+                            <span className="font-semibold">{RULE_NAMES.get(rule.replace(/^.*:/, '')) ?? rule}</span> <span className="text-soft">{rule}</span>
                           </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {scan.clarifications.length > 0 && (
-                <div className="mt-5 border border-[#F5A642]/40 bg-[#F5A642]/10 p-4">
-                  <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#F5A642]">
-                    Pre-Shift Clarifications (Resolved before sleep)
+                          <span className="flex shrink-0 items-center gap-3 tabular-nums">
+                            {plural(count, 'issue')}
+                            <ChevronDown aria-hidden="true" className="h-4 w-4 text-gold transition-transform group-open:rotate-180" />
+                          </span>
+                        </summary>
+                        <ul className="space-y-1 pb-4 text-soft [overflow-wrap:anywhere]">
+                          {files.map((file) => (
+                            <li key={file}>{file}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    ))}
                   </div>
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-[#F5F2EB]">
-                    {scan.clarifications.map((c, idx) => (
-                      <li key={idx}>{c}</li>
+                </>
+              )}
+              {scan.clarifications.length > 0 && (
+                <div className="mt-8">
+                  <h3 className="font-title text-lg font-semibold">Good to know</h3>
+                  <ul className="mt-2 list-disc space-y-1.5 pl-5">
+                    {scan.clarifications.map((text) => (
+                      <li key={text}>{text}</li>
                     ))}
                   </ul>
                 </div>

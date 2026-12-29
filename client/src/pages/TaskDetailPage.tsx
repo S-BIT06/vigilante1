@@ -1,20 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, ExternalLink, XCircle } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import { baseName, fileOfTask, STATE_LABEL, type TaskRecord } from '../components/dashboard/night';
+import { PageHead } from '../components/ui/PageHead';
 import { StatePanel } from '../components/ui/StatePanel';
 import { DiffViewer } from '../components/ui/DiffViewer';
 import { TraceTree, type TraceNode } from '../components/ui/TraceTree';
 
-interface TaskDetailRecord {
-  id: string;
+interface TaskDetailRecord extends TaskRecord {
   shiftId: string;
-  filePath: string;
   lineNumber: number;
   sonarRule: string;
-  sonarMessage: string;
-  status: string;
-  attemptCount: number;
   modelUsed: string | null;
   assignedWorkerId: string | null;
   tokensUsed: number;
@@ -23,9 +19,7 @@ interface TaskDetailRecord {
   testOutput: string | null;
   qualityGateStatus: string | null;
   issueGone: boolean;
-  failureReason: string | null;
   userActionHint: string | null;
-  prId: string | null;
   trace: TraceNode[];
 }
 
@@ -45,7 +39,7 @@ export const TaskDetailPage: React.FC = () => {
       );
       setTask(res.task);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load task.');
+      setError(err instanceof Error ? err.message : 'This file could not be loaded.');
     } finally {
       setLoading(false);
     }
@@ -55,152 +49,81 @@ export const TaskDetailPage: React.FC = () => {
     void loadTask();
   }, [loadTask]);
 
+  if (!task) {
+    return (
+      <div className="page">
+        <StatePanel loading={loading} error={error} onRetry={loadTask} empty emptyTitle="This file is not part of the shift" />
+      </div>
+    );
+  }
+
+  const checked = task.status === 'done' || task.qualityGateStatus;
+  const facts: Array<[string, React.ReactNode]> = [
+    ['State', STATE_LABEL[fileOfTask(task).state]],
+    ['Tries', `${task.attemptCount} of 2`],
+    ['SonarQube rule', `${task.sonarRule}, line ${task.lineNumber}`],
+    ...(checked
+      ? ([
+          ['SonarQube check', task.qualityGateStatus === 'OK' ? 'Passed' : (task.qualityGateStatus ?? 'Not finished')],
+          ['The issue', task.issueGone ? 'Gone' : 'Still there'],
+        ] as Array<[string, string]>)
+      : []),
+    ...(task.modelUsed ? ([['Model', task.modelUsed]] as Array<[string, string]>) : []),
+    ['Model cost', `$${task.costUsd.toFixed(2)}`],
+  ];
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <Link
-        to={shiftId ? `/night-shifts/${shiftId}` : '/night-shifts'}
-        className="mb-4 inline-flex items-center gap-1.5 font-mono-tabular text-xs text-[#D4A24C] hover:text-[#FFD07B]"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" /> Back to Live Night View
+    <div className="page">
+      <Link to={`/night-shifts/${shiftId}`} className="link mb-5 inline-block">
+        Back to the shift
       </Link>
-
-      <StatePanel loading={loading} error={error} onRetry={loadTask} empty={!task}>
-        {task && (
-          <div className="space-y-6">
-            <header className="hud-panel chamfer-box p-6">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <span className="font-mono-tabular text-xs text-[#D4A24C]">
-                    {task.sonarRule} · Line {task.lineNumber}
-                  </span>
-                  <h1 className="font-mono-tabular mt-1 text-xl font-semibold text-[#F5F2EB]">
-                    {task.filePath}
-                  </h1>
-                  <p className="mt-2 text-sm text-[#9A968E]">{task.sonarMessage}</p>
-                </div>
-                {task.prId && (
-                  <Link
-                    to="/pull-requests"
-                    className="chamfer-sm gold-btn flex items-center gap-1.5 px-4 py-2 text-xs uppercase tracking-[0.14em]"
-                  >
-                    View Pull Request <ExternalLink className="h-3.5 w-3.5" />
-                  </Link>
-                )}
-              </div>
-
-              {/* Telemetry Strip */}
-              <div className="mt-5 grid gap-3 border-t border-[#22201C] pt-4 sm:grid-cols-5 font-mono-tabular text-xs">
-                <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Status</span>
-                  <span className="text-[#F5F2EB] uppercase">{task.status}</span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Attempts</span>
-                  <span className="text-[#F5F2EB]">{task.attemptCount} / 2</span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Model</span>
-                  <span className="text-[#F5F2EB]">{task.modelUsed || '—'}</span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Worker</span>
-                  <span className="text-[#F5F2EB]">{task.assignedWorkerId || '—'}</span>
-                </div>
-                <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Cost</span>
-                  <span className="text-[#D4A24C]">
-                    ${task.costUsd.toFixed(4)} ({task.tokensUsed} tok)
-                  </span>
-                </div>
-              </div>
-            </header>
-
-            {/* Failure guidance if applicable */}
-            {task.failureReason && (
-              <section className="hud-card border-[#E05A5A]/50 bg-[#E05A5A]/5 p-5">
-                <h2 className="font-heading text-sm font-semibold uppercase tracking-[0.12em] text-[#E05A5A]">
-                  Why this stopped &amp; what you can do
-                </h2>
-                <p className="mt-2 text-sm text-[#F5F2EB]">{task.failureReason}</p>
-                {task.userActionHint && (
-                  <p className="mt-2 font-mono-tabular text-xs text-[#FFD07B]">
-                    Recommended next step: {task.userActionHint}
-                  </p>
-                )}
-              </section>
-            )}
-
-            {/* Triple-Gate Verification Badges */}
-            <section className="grid gap-4 sm:grid-cols-2">
-              <div className="hud-card flex items-center justify-between p-4">
-                <span className="font-mono-tabular text-xs uppercase tracking-wider text-[#9A968E]">
-                  SonarQube Quality Gate
-                </span>
-                <span className="flex items-center gap-1.5 font-mono-tabular text-xs">
-                  {task.qualityGateStatus === 'OK' ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
-                      <span className="text-[#34D399]">OK</span>
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="h-4 w-4 text-[#E05A5A]" />
-                      <span className="text-[#E05A5A]">{task.qualityGateStatus || 'Pending'}</span>
-                    </>
-                  )}
-                </span>
-              </div>
-              <div className="hud-card flex items-center justify-between p-4">
-                <span className="font-mono-tabular text-xs uppercase tracking-wider text-[#9A968E]">
-                  Issue Verified Gone
-                </span>
-                <span className="flex items-center gap-1.5 font-mono-tabular text-xs">
-                  {task.issueGone ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
-                      <span className="text-[#34D399]">Yes — Closed</span>
-                    </>
-                  ) : (
-                    <>
-                      <XCircle className="h-4 w-4 text-[#E05A5A]" />
-                      <span className="text-[#E05A5A]">Not yet verified</span>
-                    </>
-                  )}
-                </span>
-              </div>
-            </section>
-
-            {/* Code Diff, of shifts that ran in earlier versions; now it is in the draft pull request */}
-            {task.diffText && (
-              <section>
-                <h2 className="font-heading mb-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
-                  Single-File Code Diff
-                </h2>
-                <DiffViewer diffText={task.diffText} filePath={task.filePath} />
-              </section>
-            )}
-
-            {/* Test Output & Nested Trace Tree */}
-            <div className="grid gap-6 lg:grid-cols-2">
-              <section className="hud-panel p-5">
-                <h2 className="font-heading mb-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
-                  Test Output
-                </h2>
-                <pre className="max-h-72 overflow-auto border border-[#22201C] bg-[#000000] p-3 font-mono-tabular text-xs text-[#9A968E]">
-                  {task.testOutput || 'No test output recorded.'}
-                </pre>
-              </section>
-
-              <section className="hud-panel p-5">
-                <h2 className="font-heading mb-4 text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
-                  Nested Execution Trace
-                </h2>
-                <TraceTree nodes={task.trace} />
-              </section>
-            </div>
-          </div>
+      <PageHead title={baseName(task.filePath)} text={task.sonarMessage}>
+        {task.prId && (
+          <Link to="/pull-requests" className="btn btn-gold">
+            Go to its pull request
+          </Link>
         )}
-      </StatePanel>
+      </PageHead>
+
+      {task.failureReason && (
+        <section className="mb-10 max-w-[940px] border-l-[3px] border-need pl-6">
+          <h2 className="font-title text-[22px] font-semibold text-need">Why it stopped</h2>
+          <p className="mt-2">{task.failureReason}</p>
+          {task.userActionHint && <p className="mt-1 text-soft">{task.userActionHint}</p>}
+        </section>
+      )}
+
+      <div className="grid items-start gap-x-14 gap-y-11 lg:grid-cols-[1fr_320px]">
+        <div className="min-w-0 space-y-12">
+          {task.diffText && (
+            <section>
+              <h2 className="font-title mb-4 text-[22px] font-semibold">The change</h2>
+              <DiffViewer diffText={task.diffText} />
+            </section>
+          )}
+          <section>
+            <h2 className="font-title mb-2 text-[22px] font-semibold">Every step</h2>
+            <TraceTree nodes={task.trace} />
+          </section>
+          {task.testOutput && (
+            <section>
+              <h2 className="font-title mb-4 text-[22px] font-semibold">What the tests said</h2>
+              <pre className="max-h-96 overflow-auto rounded border border-line p-4 font-mono text-sm text-soft">{task.testOutput}</pre>
+            </section>
+          )}
+        </div>
+        <aside className="surface px-7 pb-7 pt-6 [overflow-wrap:anywhere]">
+          <h2 className="font-title text-[22px] font-semibold">This file</h2>
+          <p className="mt-2 text-soft">{task.filePath}</p>
+          <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2.5">
+            {facts.map(([name, value]) => (
+              <React.Fragment key={name}>
+                <dt className="text-soft">{name}</dt>
+                <dd className="text-right">{value}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </aside>
+      </div>
     </div>
   );
 };

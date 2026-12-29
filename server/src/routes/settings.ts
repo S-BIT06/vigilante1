@@ -8,9 +8,9 @@ import { makeRequireAuth } from '../security/authMiddleware.js';
 const HELP_ARTICLES = [
   {
     id: 'connect-github',
-    title: 'Connect GitHub & Editable Default Repository',
+    title: 'Connecting GitHub',
     category: 'Setup',
-    body: 'Sign in with GitHub OAuth or connect a least-privilege token. Vigilante automatically defaults the target repository to your logged-in GitHub account, and you can edit the owner, repo name, or target branch anytime in Setup, Repositories, or Settings.',
+    body: 'Connect GitHub under Repositories, with your login or with an access token. Then connect as many repositories as you like. Each one has its own branch and rules.',
   },
   {
     id: 'sonarqube-token',
@@ -20,21 +20,21 @@ const HELP_ARTICLES = [
   },
   {
     id: 'night-shift-safety',
-    title: 'Safety Guardrails & Never Auto-Merging',
+    title: 'What Vigilante never does',
     category: 'Safety',
     body: 'Vigilante fixes at most one file per task, tries at most twice, keeps its keys out of your tests, and opens drafts only. It never merges a pull request.',
   },
   {
     id: 'stop-safely',
-    title: 'How "Stop safely" and Crash Recovery Work',
+    title: 'Stopping a shift, and restarts',
     category: 'Night Shifts',
-    body: 'Shifts run on your server, so you can turn off your PC. "Stop safely" lets the server finish the step it is on. If the server restarts, it goes on from the last finished step.',
+    body: 'Shifts run on your server, so you can turn off your PC. "Stop the shift" lets the server finish the step it is on. If the server crashes or restarts, it goes on from the last finished step.',
   },
   {
     id: 'developer-mode',
-    title: 'Developer Mode & Custom Model Endpoints',
+    title: 'Developer mode',
     category: 'Advanced',
-    body: 'Enable Developer Mode in Settings after re-verifying your password (or GitHub handle). It shows costs per model and success per rule. Night shifts use the models signed in on your server.',
+    body: 'Turn it on in the settings. It shows what each model costs and how well each rule works. Shifts use the models signed in on your server.',
   },
 ];
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Github, Info } from 'lucide-react';
+import { Github } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 
 interface ProvidersResponse {
@@ -16,26 +16,26 @@ const GoogleGlyph: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }
 export function formatOAuthErrorMessage(code: string | null): string | null {
   switch (code) {
     case 'github_not_configured':
-      return 'GitHub OAuth requires GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in your server .env file.';
+      return 'Logging in with GitHub is not set up on your server yet.';
     case 'google_not_configured':
-      return 'Google OAuth requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in your server .env file.';
+      return 'Logging in with Google is not set up on your server yet.';
     case 'github_denied':
-      return 'GitHub authorization was cancelled before completing login.';
+      return 'You cancelled on GitHub, so you are not logged in.';
     case 'google_denied':
-      return 'Google authorization was cancelled before completing login.';
+      return 'You cancelled on Google, so you are not logged in.';
     case 'github_state_invalid':
     case 'google_state_invalid':
-      return 'OAuth security state expired or was already used. Please try signing in again.';
+      return 'That took too long. Please log in again.';
     case 'github_email_in_use':
-      return 'An account with this email already exists. Sign in to it, then connect GitHub in Settings.';
+      return 'An account with this email already exists. Log in to it, then connect GitHub in Settings.';
     case 'github_already_linked':
       return 'This GitHub account is already connected to another Vigilante account.';
     case 'github_oauth_failed':
-      return 'GitHub sign-in could not be completed. Check your client credentials and callback URL.';
+      return 'GitHub did not accept the login. Check its client keys and callback address on your server.';
     case 'google_oauth_failed':
-      return 'Google sign-in could not be completed. Check your client credentials and callback URL.';
+      return 'Google did not accept the login. Check its client keys and callback address on your server.';
     default:
-      return code ? 'Authentication could not be completed. Please try again.' : null;
+      return code ? 'The login did not work. Please try again.' : null;
   }
 }
 
@@ -74,7 +74,7 @@ export const OAuthButtons: React.FC<{
     }
   }, [initialErrorCode]);
 
-  const actionVerb = mode === 'login' ? 'Login' : 'Continue';
+  const actionVerb = mode === 'login' ? 'Log in' : 'Continue';
 
   const handleUnconfiguredClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -94,45 +94,33 @@ export const OAuthButtons: React.FC<{
         <a
           href="/api/auth/github"
           onClick={(e) => handleUnconfiguredClick(e, 'github')}
-          className="chamfer-sm obsidian-btn flex w-full items-center justify-center gap-2 px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em]"
+          className="btn btn-quiet w-full"
         >
-          <Github className="h-4 w-4 text-[#FFD07B]" />
+          <Github className="h-4 w-4" />
           <span>{actionVerb} with GitHub</span>
         </a>
 
         <a
           href="/api/auth/google"
           onClick={(e) => handleUnconfiguredClick(e, 'google')}
-          className="chamfer-sm obsidian-btn flex w-full items-center justify-center gap-2 px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em]"
+          className="btn btn-quiet w-full"
         >
-          <GoogleGlyph className="h-4 w-4 text-[#FFD07B]" />
+          <GoogleGlyph className="h-4 w-4" />
           <span>{actionVerb} with Google</span>
         </a>
       </div>
 
-      <p className="text-center text-[11px] text-[#9A968E]">
-        GitHub auto-defaults your analysis repository (editable anytime). Google signs in with verified identity.
-      </p>
-
       {setupHint && (
-        <div
-          role="status"
-          className="border border-[#3F3421] bg-[#09090B] p-3 text-[11px] text-[#9A968E]"
-        >
-          <div className="flex items-center gap-1.5 font-mono-tabular uppercase tracking-wider text-[#FFD07B]">
-            <Info className="h-3.5 w-3.5" />
-            <span>OAuth Setup Required</span>
-          </div>
+        <div role="status" className="rounded border border-line p-4 text-soft">
+          <p className="font-semibold text-ink">{setupHint === 'github_not_configured' ? 'GitHub' : 'Google'} is not set up on your server yet</p>
           <p className="mt-1">
             Add{' '}
-            <code className="text-[#F5F2EB]">
-              {setupHint === 'github_not_configured'
-                ? 'GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET'
-                : 'GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET'}
+            <code className="text-ink">
+              {setupHint === 'github_not_configured' ? 'GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET' : 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET'}
             </code>{' '}
-            to <code className="text-[#F5F2EB]">.env</code> and register callback URI:
+            to its settings file, and register this address with them:
           </p>
-          <code className="mt-1.5 block break-all border border-[#22201C] bg-black px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#D4A24C]">
+          <code className="mt-2 block break-all text-gold">
             {setupHint === 'github_not_configured'
               ? providers?.github.callbackUrl || 'http://localhost:3001/api/auth/github/callback'
               : providers?.google.callbackUrl || 'http://localhost:3001/api/auth/google/callback'}

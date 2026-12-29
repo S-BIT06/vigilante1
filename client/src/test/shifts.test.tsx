@@ -1,6 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { DEFAULT_SAFE_SONAR_RULES } from '@vigilante/shared';
@@ -59,12 +59,12 @@ describe('starting a shift', () => {
       },
     });
     render(<MemoryRouter><StartShiftPage /></MemoryRouter>);
-    await userEvent.click(await screen.findByRole('button', { name: 'Start night shift' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start the shift' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(warning);
-    expect(screen.queryByText('You can turn off your PC')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'You can turn off your PC' })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Start anyway' }));
-    expect(await screen.findByText('You can turn off your PC')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'You can turn off your PC' })).toBeInTheDocument();
     expect(sent.map(({ body }) => body.force)).toEqual([false, true]);
   });
 
@@ -74,10 +74,10 @@ describe('starting a shift', () => {
       'POST /api/shifts': () => ({ shiftId: 's1', preview: { analysed: true, qualifying: 2, files: 1 } }),
     });
     render(<MemoryRouter><StartShiftPage /></MemoryRouter>);
-    await userEvent.selectOptions(await screen.findByLabelText('Target Repository'), 'r2');
+    await userEvent.selectOptions(await screen.findByLabelText('Repository'), 'r2');
     await userEvent.type(screen.getByLabelText('Add a SonarQube rule'), 'typescript:s1125{Enter}');
-    await userEvent.click(screen.getByRole('button', { name: 'Start night shift' }));
-    expect(await screen.findByText(/2 issue\(s\) in 1 file\(s\)/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Start the shift' }));
+    expect(await screen.findByText(/2 issues in 1 file can be fixed/)).toBeInTheDocument();
     expect(sent[0].body).toMatchObject({ repositoryId: 'r2', allowedRules: ['S1128', 'S1116', 'S1125'], maxPullRequests: 10 });
   });
 });
@@ -97,10 +97,10 @@ describe('connecting repositories', () => {
     });
     render(<MemoryRouter><SetupAndReposPage mode="repositories" /></MemoryRouter>);
     await userEvent.click(await screen.findByRole('button', { name: 'Connect another' }));
-    await userEvent.type(screen.getByLabelText('Repository Name'), 'shop');
+    await userEvent.type(screen.getByLabelText('Repository'), 'shop');
     await userEvent.click(screen.getByRole('button', { name: 'Connect repository' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'me/shop (main)' })).toHaveAttribute('aria-pressed', 'true'));
-    expect(screen.getByRole('button', { name: 'me/app (main)' })).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: /shop/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /app/ })).toBeInTheDocument();
     expect(sent).toHaveLength(1);
     expect(sent[0].body).toMatchObject({ githubOwner: 'me', githubName: 'shop', selectedBranch: 'main' });
   });

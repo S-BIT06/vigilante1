@@ -1,393 +1,102 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
-import {
-  CheckCircle2,
-  ChevronDown,
-  FileCode2,
-  GitPullRequest,
-  Lock,
-  Moon,
-  ShieldCheck,
-  Terminal,
-} from 'lucide-react';
-import { DemoVideoPlayer } from '../components/brand/DemoVideoPlayer';
-
-const WAYPOINTS = [
-  { id: 'hero-stage', label: 'Hero' },
-  { id: 'how-it-works', label: 'Steps' },
-  { id: 'invariants', label: 'Safety' },
-  { id: 'features', label: 'Features' },
-  { id: 'faq', label: 'FAQ' },
-];
+import { ChevronDown } from 'lucide-react';
+import { OwlLogo } from '../components/brand/OwlLogo';
+import { DemoNight } from '../components/dashboard/DemoNight';
+import { Rise } from '../components/ui/Rise';
 
 const STEPS = [
-  {
-    num: '01',
-    title: 'Connect',
-    desc: 'Link your GitHub account (auto-defaulting your repository, editable anytime) and SonarQube Cloud token.',
-  },
-  {
-    num: '02',
-    title: 'Check',
-    desc: 'Run the live 7-point Pre-scan to verify tests, CI, quota, and exact safe SonarQube issues before bedtime.',
-  },
-  {
-    num: '03',
-    title: 'Sleep',
-    desc: 'Start a guarded night shift and close your laptop. Omega & Tirion work on the server and recover safely from restarts.',
-  },
-  {
-    num: '04',
-    title: 'Review',
-    desc: 'Open your calm morning handoff report, inspect diffs and test output, and approve pull requests on GitHub.',
-  },
+  ['Connect', 'Link your GitHub account and SonarQube Cloud, and pick a JavaScript or TypeScript repository.'],
+  ['Check', 'See which files can be fixed, and whether anything is in the way, before anything is changed.'],
+  ['Sleep', 'Start a shift and turn off your PC. The work happens on your server, and goes on after a restart.'],
+  ['Review', 'Read one small draft pull request per file in the morning, and merge the ones you like.'],
 ];
 
-const FAQS = [
-  {
-    q: 'Does Vigilante ever merge pull requests automatically?',
-    a: 'No. Vigilante opens verified pull requests for your review on GitHub and never merges code without explicit human approval.',
-  },
-  {
-    q: 'What happens if I close my browser or laptop after starting a night shift?',
-    a: 'All shift state lives on the server. Omega & Tirion continue running overnight, checkpoint every step, and resume cleanly without repeating finished work.',
-  },
-  {
-    q: 'How does Vigilante prevent runaway edits or secret leaks?',
-    a: 'Every task touches at most one file, stops after at most two attempts, requires tests + SonarQube Quality Gate OK + issue-gone verification, and strips all secrets from test environments.',
-  },
-  {
-    q: 'Can I log in with GitHub and still change which repository is analyzed?',
-    a: 'Yes. Logging in with GitHub defaults your target repository to your GitHub account so setup is effortless, and you can edit the owner, repository, or branch at any time.',
-  },
+const PROMISES = [
+  ['It never merges', 'Every fix waits as a draft pull request on GitHub until you decide.'],
+  ['It keeps to your rules', 'Only the SonarQube rules you allow are fixed, and never in files you exclude.'],
+  ['It changes one file at a time', 'A pull request holds the fix of a single file. After two failed tries, the file is left for you.'],
+  ['It checks its work', 'The project must build, its tests must pass, and SonarQube must confirm that the issue is gone.'],
+  ['It keeps your keys to itself', 'Keys are stored encrypted, and your tests never get to see them.'],
+  ['It stops at your limits', 'You set the hours, the model cost and the number of open pull requests for each shift.'],
 ];
 
-/**
- * Scroll-linked 3D spatial depth stage: as you scroll down, each section flies
- * forward out of the dark 3D Z-corridor into sharp focus, then recedes behind you.
- */
-const DepthStage: React.FC<{
-  id: string;
-  children: React.ReactNode;
-}> = ({ id, children }) => {
-  const ref = useRef<HTMLElement | null>(null);
-  const prefersReducedMotion = useReducedMotion();
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ['start end', 'end start'],
-  });
+const QUESTIONS = [
+  ['Does Vigilante merge pull requests by itself?', 'No. It opens draft pull requests, and only you merge them on GitHub.'],
+  [
+    'What happens if I close the browser or turn off my PC?',
+    'The shift goes on. It runs on your server, which saves every step. If the server restarts, it carries on where it was.',
+  ],
+  [
+    'What if a file has no tests?',
+    'It is fixed too, as long as the project still builds and passes the SonarQube check. The pull request says clearly that no test covers the change.',
+  ],
+  [
+    'Can I work on more than one repository?',
+    'Yes. Connect as many as you like. Each one has its own rules and excluded files, and at most 10 open pull requests.',
+  ],
+];
 
-  const scale = useTransform(scrollYProgress, [0, 0.35, 0.65, 1], [0.84, 1, 1, 1.06]);
-  const opacity = useTransform(scrollYProgress, [0, 0.25, 0.78, 1], [0.18, 1, 1, 0.22]);
-  const rotateX = useTransform(scrollYProgress, [0, 0.35, 0.65, 1], [10, 0, 0, -6]);
-  const y = useTransform(scrollYProgress, [0, 0.35, 0.65, 1], [56, 0, 0, -32]);
+export const LandingPage: React.FC = () => (
+  <div className="page !pt-6">
+    <h1 className="page-title max-w-[17ch] !text-[clamp(38px,6vw,84px)]">
+      <Rise text="Clock out with tech debt. Wake up to clean PRs." />
+    </h1>
+    <div className="relative z-10 mb-8 mt-5 flex flex-wrap items-center justify-between gap-x-12 gap-y-5">
+      <p className="max-w-[60ch] flex-[1_1_420px] text-[19px] text-soft">
+        Vigilante fixes small SonarQube issues in your JavaScript and TypeScript code overnight, tests every fix, and has the pull
+        requests ready in the morning.
+      </p>
+      <Link to="/signup" className="btn btn-gold !min-h-[52px] !px-7 !text-lg">
+        Get started
+      </Link>
+    </div>
+    <DemoNight />
 
-  return (
-    <motion.section
-      ref={ref}
-      id={id}
-      style={
-        prefersReducedMotion
-          ? undefined
-          : { scale, opacity, rotateX, y, transformPerspective: 1400 }
-      }
-      className="scroll-mt-24 border-t border-[#22201C]/80 py-20"
-    >
-      {children}
-    </motion.section>
-  );
-};
+    <section id="how-it-works" className="scroll-mt-24 pt-24">
+      <h2 className="font-wide text-[34px] leading-tight">How a night goes</h2>
+      <ol className="mt-8 grid gap-x-12 gap-y-9 sm:grid-cols-2 lg:grid-cols-4">
+        {STEPS.map(([title, text], i) => (
+          <li key={title} className="border-t-[3px] border-fill pt-4">
+            <h3 className="font-title text-[22px] font-semibold">
+              {i + 1}. {title}
+            </h3>
+            <p className="mt-2 text-soft">{text}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
 
-export const LandingPage: React.FC<{ introCompleted: boolean }> = ({ introCompleted }) => {
-  const prefersReducedMotion = useReducedMotion();
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const [depthMeters, setDepthMeters] = useState(0);
-  const [activeWaypoint, setActiveWaypoint] = useState('hero-stage');
-
-  useEffect(() => {
-    const onScroll = () => {
-      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-      const ratio = Math.max(0, Math.min(1, window.scrollY / maxScroll));
-      setDepthMeters(Math.round(ratio * 2400));
-
-      let current = WAYPOINTS[0].id;
-      for (const wp of WAYPOINTS) {
-        const el = document.getElementById(wp.id);
-        if (el) {
-          const rect = el.getBoundingClientRect();
-          if (rect.top <= window.innerHeight * 0.45) {
-            current = wp.id;
-          }
-        }
-      }
-      setActiveWaypoint(current);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  const waypointRail = (
-    <nav
-      aria-label="3D corridor waypoints"
-      className="fixed right-5 top-1/2 z-20 hidden -translate-y-1/2 flex-col items-end gap-2.5 xl:flex"
-    >
-      <div className="mb-1 border border-[#3F3421] bg-[#09090B]/90 px-2.5 py-1 font-mono-tabular text-[10px] tracking-[0.18em] text-[#FFD07B]">
-        Z: -{String(depthMeters).padStart(4, '0')}m
-      </div>
-      {WAYPOINTS.map((wp) => {
-        const active = activeWaypoint === wp.id;
-        return (
-          <a
-            key={wp.id}
-            href={`#${wp.id}`}
-            className={`group flex items-center gap-2 border px-2.5 py-1 text-[11px] uppercase tracking-[0.14em] transition-all ${
-              active
-                ? 'border-[#D4A24C] bg-[#111113]/95 text-[#FFD07B]'
-                : 'border-[#22201C] bg-[#09090B]/70 text-[#9A968E] hover:border-[#3F3421] hover:text-[#F5F2EB]'
-            }`}
-          >
-            <span>{wp.label}</span>
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: active ? '#FFD07B' : '#3F3421' }}
-            />
-          </a>
-        );
-      })}
-    </nav>
-  );
-
-  return (
-    <div className="relative mx-auto max-w-6xl px-4 pb-24 sm:px-6 xl:pr-40 2xl:pr-6">
-      {typeof document !== 'undefined' ? createPortal(waypointRail, document.body) : waypointRail}
-
-      {/* Centralized Hero Stage */}
-      <section
-        id="hero-stage"
-        className="relative flex min-h-[calc(100vh-76px)] flex-col items-center justify-center py-8 text-center"
-      >
-        {/* Synchronized warm obsidian-gold bloom that welcomes the intro dissolve */}
-        <motion.div
-          aria-hidden="true"
-          initial={false}
-          animate={
-            introCompleted && !prefersReducedMotion
-              ? { opacity: [0.15, 0.9, 0.65], scale: [0.88, 1.04, 1] }
-              : { opacity: introCompleted ? 0.65 : 0.1 }
-          }
-          transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-          className="pointer-events-none absolute top-10 h-72 w-[38rem] max-w-full rounded-full blur-3xl"
-          style={{
-            background:
-              'radial-gradient(circle at center, rgba(212, 162, 76, 0.18) 0%, rgba(245, 166, 66, 0.06) 45%, transparent 75%)',
-          }}
-        />
-
-        <motion.div
-          initial={false}
-          animate={
-            prefersReducedMotion
-              ? { opacity: 1 }
-              : introCompleted
-                ? { opacity: 1, scale: 1, y: 0 }
-                : { opacity: 0.25, scale: 0.97, y: 12 }
-          }
-          transition={{ duration: 0.68, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-[1] flex w-full flex-col items-center"
-        >
-          <div className="mb-4 inline-flex items-center gap-2 border border-[#3F3421] bg-[#09090B]/90 px-3.5 py-1 backdrop-blur-sm">
-            <Moon className="h-3.5 w-3.5 text-[#F5A642]" />
-            <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#D4A24C]">
-              Overnight Debugging Agent
-            </span>
-          </div>
-
-          <h1 className="font-display gold-gradient-text text-4xl font-bold tracking-[0.2em] sm:text-6xl">
-            VIGILANTE
-          </h1>
-
-          <p className="font-tagline mt-4 max-w-2xl text-xl font-medium leading-relaxed text-[#F5F2EB] sm:text-2xl">
-            Clock out with tech debt. Wake up to clean PRs.
-          </p>
-
-          <div className="mt-7 flex justify-center">
-            <Link
-              to="/signup"
-              className="chamfer-sm gold-btn px-8 py-3.5 text-xs uppercase tracking-[0.18em]"
-            >
-              Get started
-            </Link>
-          </div>
-
-          <div className="mt-10 w-full">
-            <DemoVideoPlayer introCompleted={introCompleted} />
-          </div>
-        </motion.div>
-      </section>
-
-      {/* 1. Four Steps */}
-      <DepthStage id="how-it-works">
-        <div className="mb-8">
-          <h2 className="font-display text-2xl tracking-[0.16em] text-[#F5F2EB]">
-            Four Surgical Steps
-          </h2>
+    <section id="safety" className="scroll-mt-24 pt-24">
+      <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[1fr_2.2fr]">
+        <div>
+          <h2 className="font-wide text-[34px] leading-tight">What you can rely on</h2>
+          <OwlLogo part="wings" className="mt-8 w-full max-w-[300px]" />
         </div>
-
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map((s) => (
-            <div key={s.num} className="hud-panel chamfer-sm p-5">
-              <div className="font-mono-tabular text-xs text-[#D4A24C]">{s.num}</div>
-              <h3 className="font-heading mt-2 text-lg font-semibold text-[#F5F2EB]">
-                {s.title}
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#9A968E]">{s.desc}</p>
+        <dl className="grid gap-x-12 gap-y-8 sm:grid-cols-2">
+          {PROMISES.map(([title, text]) => (
+            <div key={title}>
+              <dt className="font-title text-[20px] font-semibold">{title}</dt>
+              <dd className="mt-1.5 text-soft">{text}</dd>
             </div>
           ))}
-        </div>
-      </DepthStage>
+        </dl>
+      </div>
+    </section>
 
-      {/* 2. Safety Promises */}
-      <DepthStage id="invariants">
-        <div className="mb-8">
-          <h2 className="font-display text-2xl tracking-[0.16em] text-[#F5F2EB]">
-            Safety Promises
-          </h2>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-3">
-          <div className="hud-panel chamfer-sm p-6">
-            <GitPullRequest className="h-5 w-5 text-[#D4A24C]" />
-            <h3 className="font-heading mt-3 text-base font-semibold text-[#F5F2EB]">
-              Nothing merges without human approval
-            </h3>
-            <p className="mt-2 text-sm text-[#9A968E]">
-              Every fix stays on an isolated branch and opens a GitHub pull request with complete
-              test &amp; quality-gate evidence.
-            </p>
-          </div>
-          <div className="hud-panel chamfer-sm p-6">
-            <ShieldCheck className="h-5 w-5 text-[#34D399]" />
-            <h3 className="font-heading mt-3 text-base font-semibold text-[#F5F2EB]">
-              Only allowed rules
-            </h3>
-            <p className="mt-2 text-sm text-[#9A968E]">
-              You explicitly approve the SonarQube rule allowlist and file exclusions during
-              Pre-scan before the shift launches.
-            </p>
-          </div>
-          <div className="hud-panel chamfer-sm p-6">
-            <FileCode2 className="h-5 w-5 text-[#F5A642]" />
-            <h3 className="font-heading mt-3 text-base font-semibold text-[#F5F2EB]">
-              One file per task
-            </h3>
-            <p className="mt-2 text-sm text-[#9A968E]">
-              Tirion is strictly scoped to a single file per issue and capped at 2 attempts, keeping
-              morning diffs effortless to review.
-            </p>
-          </div>
-        </div>
-      </DepthStage>
-
-      {/* 3. Feature Highlights */}
-      <DepthStage id="features">
-        <div className="mb-8">
-          <h2 className="font-display text-2xl tracking-[0.16em] text-[#F5F2EB]">
-            Feature Highlights
-          </h2>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="hud-panel chamfer-sm p-6">
-            <div className="flex items-center gap-2 text-[#FFD07B]">
-              <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
-              <h3 className="font-heading text-base font-semibold">Triple-Gate Verification</h3>
-            </div>
-            <p className="mt-2 text-sm text-[#9A968E]">
-              A fix only counts as Done if repository tests pass in a secret-free sandbox, SonarQube
-              Quality Gate returns OK, and the issue is verified closed.
-            </p>
-          </div>
-          <div className="hud-panel chamfer-sm p-6">
-            <div className="flex items-center gap-2 text-[#FFD07B]">
-              <Lock className="h-4 w-4 text-[#D4A24C]" />
-              <h3 className="font-heading text-base font-semibold">Encrypted Key Vault &amp; GitHub Defaulting</h3>
-            </div>
-            <p className="mt-2 text-sm text-[#9A968E]">
-              Sign in with GitHub to auto-default your repository namespace (editable anytime). API
-              keys are encrypted at rest with AES-256-GCM and never sent back to the browser.
-            </p>
-          </div>
-          <div className="hud-panel chamfer-sm p-6">
-            <div className="flex items-center gap-2 text-[#FFD07B]">
-              <Terminal className="h-4 w-4 text-[#F5A642]" />
-              <h3 className="font-heading text-base font-semibold">Crash-Resilient Server Persistence</h3>
-            </div>
-            <p className="mt-2 text-sm text-[#9A968E]">
-              Close your tab after launching. If the server restarts mid-night, Omega resumes from
-              the exact saved checkpoint without repeating completed work.
-            </p>
-          </div>
-          <div className="hud-panel chamfer-sm p-6">
-            <div className="flex items-center gap-2 text-[#FFD07B]">
-              <Moon className="h-4 w-4 text-[#D4A24C]" />
-              <h3 className="font-heading text-base font-semibold">Failures-First Morning Handoff</h3>
-            </div>
-            <p className="mt-2 text-sm text-[#9A968E]">
-              Wake up to a structured summary prioritizing skipped or attention-needed items first,
-              followed by verified PRs and downloadable Markdown reports.
-            </p>
-          </div>
-        </div>
-      </DepthStage>
-
-      {/* 4. FAQ */}
-      <DepthStage id="faq">
-        <div className="mb-8">
-          <h2 className="font-display text-2xl tracking-[0.16em] text-[#F5F2EB]">FAQ</h2>
-        </div>
-
-        <div className="space-y-3">
-          {FAQS.map((item, idx) => {
-            const isOpen = openFaq === idx;
-            return (
-              <div key={item.q} className="hud-panel">
-                <button
-                  type="button"
-                  aria-expanded={isOpen}
-                  onClick={() => setOpenFaq(isOpen ? null : idx)}
-                  className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
-                >
-                  <span className="font-heading text-sm font-semibold text-[#F5F2EB]">
-                    {item.q}
-                  </span>
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 text-[#D4A24C] transition-transform ${
-                      isOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-                {isOpen && (
-                  <div className="border-t border-[#22201C] px-5 py-4 text-sm leading-relaxed text-[#9A968E]">
-                    {item.a}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </DepthStage>
-
-      {/* Centered Footer (Right-side links removed, brand centered) */}
-      <footer className="border-t border-[#22201C] pt-10 text-center text-xs text-[#9A968E]">
-        <div className="flex flex-col items-center justify-center gap-1.5">
-          <span className="font-display text-xs tracking-[0.22em] text-[#D4A24C]">VIGILANTE</span>
-          <span className="font-mono-tabular text-[11px] text-[#8F703B]">
-            Overnight Debugging Agent
-          </span>
-        </div>
-      </footer>
-    </div>
-  );
-};
+    <section id="faq" className="scroll-mt-24 pt-24">
+      <h2 className="font-wide text-[34px] leading-tight">Questions</h2>
+      <div className="mt-6 max-w-[940px]">
+        {QUESTIONS.map(([question, answer]) => (
+          <details key={question} className="group border-b border-line">
+            <summary className="flex list-none items-center justify-between gap-6 py-5 text-lg font-semibold [&::-webkit-details-marker]:hidden">
+              {question}
+              <ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0 text-gold transition-transform group-open:rotate-180" />
+            </summary>
+            <p className="max-w-[75ch] pb-6 text-soft">{answer}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  </div>
+);
