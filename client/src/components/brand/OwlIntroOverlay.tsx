@@ -79,7 +79,7 @@ export const OwlIntroOverlay: React.FC<{ onDone: () => void }> = ({ onDone }) =>
       aria-label="Vigilante intro"
       style={{ colorScheme: 'dark' }}
       onClick={silenced ? soundOn : undefined}
-      className={`fixed inset-0 z-50 grid place-items-center bg-black transition-[opacity,scale] duration-300 ease-out ${
+      className={`fixed inset-0 z-50 grid place-items-center bg-black text-ink transition-[opacity,scale] duration-300 ease-out ${
         leaving ? 'pointer-events-none scale-[1.03] opacity-0' : 'opacity-100'
       }`}
     >

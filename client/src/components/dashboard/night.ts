@@ -46,8 +46,8 @@ export function fileOfTask(task: TaskRecord, code?: CodeLine[]): NightFile {
     id: task.id,
     path: task.filePath,
     state: (busy && task.stage) || states[task.status],
-    // The count of a busy task includes the try under way
-    tries: busy ? Math.max(0, task.attemptCount - 1) : task.attemptCount,
+    // The count of a busy task includes the try under way, and that of a finished one the try that worked
+    tries: busy || task.status === 'done' ? Math.max(0, task.attemptCount - 1) : task.attemptCount,
     what: task.sonarMessage,
     code,
   };

@@ -4,6 +4,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { DashboardPage } from '../pages/DashboardPage';
+import { fileOfTask, type TaskRecord } from '../components/dashboard/night';
 import { apiRequest } from '../lib/api';
 
 vi.mock('../lib/api', () => ({ apiRequest: vi.fn() }));
@@ -112,6 +113,13 @@ describe('the dashboard', () => {
     act(() => Stream.open[0].heard.task_update());
     expect(await title('1 fix is ready to review')).toBeInTheDocument();
     expect(Stream.open).toHaveLength(0);
+  });
+
+  it('counts only the tries that failed', () => {
+    const tries = (status: string, attemptCount: number) => fileOfTask(task('t', 'a.ts', status, { attemptCount }) as TaskRecord).tries;
+    expect([tries('fixing', 1), tries('verifying', 1), tries('done', 1)]).toEqual([0, 0, 0]);
+    expect([tries('fixing', 2), tries('done', 2)]).toEqual([1, 1]);
+    expect(tries('needs_you', 2)).toBe(2);
   });
 
   it('stops the running shift', async () => {
