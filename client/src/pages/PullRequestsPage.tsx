@@ -67,16 +67,13 @@ export const PullRequestsPage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="page">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
-            Morning Handoff &amp; Evidence
-          </span>
-          <h1 className="font-display mt-1 text-2xl tracking-[0.14em] text-[#F5F2EB]">
+          <h1 className="page-title">
             Pull Requests
           </h1>
-          <p className="mt-1 text-xs text-[#9A968E]">
+          <p className="mt-1 text-xs text-soft">
             Vigilante never merges automatically. Review evidence below and approve directly on GitHub.
           </p>
         </div>
@@ -95,10 +92,10 @@ export const PullRequestsPage: React.FC = () => {
               role="tab"
               aria-selected={filter === tab.key}
               onClick={() => setFilter(tab.key as typeof filter)}
-              className={`px-3 py-1.5 font-mono-tabular text-xs uppercase ${
+              className={`px-3 py-1.5 tabular-nums text-xs  ${
                 filter === tab.key
-                  ? 'border border-[#D4A24C] bg-[#D4A24C]/15 text-[#FFD07B]'
-                  : 'border border-[#22201C] bg-[#09090B] text-[#9A968E] hover:text-[#F5F2EB]'
+                  ? 'border border-fill bg-fill/15 text-gold'
+                  : 'border border-line bg-panel text-soft hover:text-ink'
               }`}
             >
               {tab.label}
@@ -117,7 +114,7 @@ export const PullRequestsPage: React.FC = () => {
         emptyAction={
           <Link
             to="/night-shifts/new"
-            className="chamfer-sm gold-btn inline-block px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
+            className="btn btn-gold"
           >
             Start night shift
           </Link>
@@ -125,18 +122,18 @@ export const PullRequestsPage: React.FC = () => {
       >
         <div className="space-y-4">
           {prs.map((pr) => (
-            <article key={pr.id} className="hud-panel chamfer-box p-6">
+            <article key={pr.id} className="surface p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-xs">
-                    <span className="text-[#D4A24C]">{pr.repoFullName}</span>
-                    <span className="text-[#8F703B]">·</span>
-                    <span className="text-[#9A968E]">{pr.branchName}</span>
-                    <span className="border border-[#3F3421] px-2 py-0.5 text-[10px] uppercase text-[#FFD07B]">
+                  <div className="flex flex-wrap items-center gap-2 tabular-nums text-xs">
+                    <span className="text-gold">{pr.repoFullName}</span>
+                    <span className="text-soft">·</span>
+                    <span className="text-soft">{pr.branchName}</span>
+                    <span className="rounded border border-line px-2 py-0.5 text-xs text-gold">
                       {pr.status}
                     </span>
                   </div>
-                  <h2 className="font-heading mt-2 text-lg font-semibold text-[#F5F2EB]">
+                  <h2 className="font-title mt-2 text-lg font-semibold text-ink">
                     {pr.title}
                   </h2>
                 </div>
@@ -147,7 +144,7 @@ export const PullRequestsPage: React.FC = () => {
                       href={pr.githubUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="chamfer-sm gold-btn flex items-center gap-1.5 px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                      className="btn btn-gold"
                     >
                       Review on GitHub <ExternalLink className="h-3.5 w-3.5" />
                     </a>
@@ -155,15 +152,15 @@ export const PullRequestsPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleSync(pr.id)}
-                    className="obsidian-btn flex items-center gap-1.5 px-3 py-2 font-mono-tabular text-xs"
+                    className="btn btn-quiet"
                   >
-                    <RefreshCw className="h-3.5 w-3.5 text-[#D4A24C]" /> Sync
+                    <RefreshCw className="h-3.5 w-3.5 text-gold" /> Sync
                   </button>
                   {pr.status !== 'rejected' && (
                     <button
                       type="button"
                       onClick={() => setRejectingId(rejectingId === pr.id ? null : pr.id)}
-                      className="border border-[#E05A5A]/50 bg-[#E05A5A]/10 px-3 py-2 font-mono-tabular text-xs text-[#E05A5A] hover:bg-[#E05A5A]/20"
+                      className="rounded border border-need/50 bg-need/10 px-3 py-2 tabular-nums text-xs text-need hover:bg-need/20"
                     >
                       Reject with reason
                     </button>
@@ -171,54 +168,54 @@ export const PullRequestsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="mt-4 grid gap-4 border-t border-[#22201C] pt-4 md:grid-cols-2 text-xs">
+              <div className="mt-4 grid gap-4 border-t border-line pt-4 md:grid-cols-2 text-xs">
                 <div>
-                  <span className="font-mono-tabular uppercase tracking-wider text-[#8F703B]">
+                  <span className="tabular-nums text-soft">
                     What Changed
                   </span>
-                  <p className="mt-1 text-[#F5F2EB]">{pr.evidence.whatChanged}</p>
+                  <p className="mt-1 text-ink">{pr.evidence.whatChanged}</p>
                 </div>
                 <div>
-                  <span className="font-mono-tabular uppercase tracking-wider text-[#8F703B]">
+                  <span className="tabular-nums text-soft">
                     Why It Is Safe
                   </span>
-                  <p className="mt-1 text-[#9A968E]">{pr.evidence.whySafe}</p>
+                  <p className="mt-1 text-soft">{pr.evidence.whySafe}</p>
                 </div>
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-3 font-mono-tabular text-xs">
+              <div className="mt-4 flex flex-wrap gap-3 tabular-nums text-xs">
                 {pr.evidence.untested ? (
-                  <span className="flex items-center gap-1 text-[#F5A642]">
+                  <span className="flex items-center gap-1 text-gold">
                     <AlertTriangle className="h-3.5 w-3.5" /> No test covers this file
                   </span>
                 ) : (
-                  <span className="flex items-center gap-1 text-[#34D399]">
+                  <span className="flex items-center gap-1 text-gold">
                     <CheckCircle2 className="h-3.5 w-3.5" /> Tests:{' '}
                     {pr.evidence.testsPassed ? 'Pass' : 'Fail'}
                   </span>
                 )}
-                <span className="flex items-center gap-1 text-[#34D399]">
+                <span className="flex items-center gap-1 text-gold">
                   <CheckCircle2 className="h-3.5 w-3.5" /> Quality Gate: {pr.evidence.qualityGate}
                 </span>
-                <span className="flex items-center gap-1 text-[#34D399]">
+                <span className="flex items-center gap-1 text-gold">
                   <CheckCircle2 className="h-3.5 w-3.5" /> Issue Gone:{' '}
                   {pr.evidence.issueGone ? 'Verified' : 'No'}
                 </span>
               </div>
 
               {pr.rejectionReason && (
-                <div className="mt-4 flex items-center gap-2 border border-[#E05A5A]/40 bg-[#E05A5A]/10 p-3 text-xs text-[#E05A5A]">
+                <div className="rounded mt-4 flex items-center gap-2 border border-need/40 bg-need/10 p-3 text-xs text-need">
                   <ShieldAlert className="h-4 w-4 shrink-0" />
                   <span>Suppressed for this repository: {pr.rejectionReason}</span>
                 </div>
               )}
 
               {rejectingId === pr.id && (
-                <div className="mt-4 border border-[#3F3421] bg-[#09090B] p-4">
-                  <label className="block font-mono-tabular text-[11px] uppercase tracking-wider text-[#F5A642]">
+                <div className="rounded mt-4 border border-line bg-page p-4">
+                  <label className="block tabular-nums text-xs text-gold">
                     Why should Vigilante stop proposing this kind of fix on {pr.repoFullName}?
                   </label>
-                  <p className="mt-1 text-xs text-[#9A968E]">
+                  <p className="mt-1 text-xs text-soft">
                     This closes the pull request on GitHub and switches its rules off for this repository.
                   </p>
                   <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -227,12 +224,12 @@ export const PullRequestsPage: React.FC = () => {
                       value={reasonInput}
                       onChange={(e) => setReasonInput(e.target.value)}
                       placeholder="e.g., Intentional side-effect or rule noisy in legacy files"
-                      className="flex-1 border border-[#22201C] bg-[#000000] px-3 py-2 text-xs text-[#F5F2EB]"
+                      className="rounded flex-1 border border-line bg-page px-3 py-2 text-xs text-ink"
                     />
                     <button
                       type="button"
                       onClick={() => handleRejectSubmit(pr.id)}
-                      className="border border-[#E05A5A] bg-[#E05A5A]/20 px-4 py-2 text-xs font-semibold text-[#E05A5A]"
+                      className="rounded border border-need bg-need/20 px-4 py-2 text-xs font-semibold text-need"
                     >
                       Confirm rejection
                     </button>

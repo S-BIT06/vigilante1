@@ -16,7 +16,7 @@ import {
   type ShiftPreview,
 } from '../services/engineShifts.js';
 import { shiftEventBus } from '../services/eventBus.js';
-import type { ShiftMirror } from '../services/shiftMirror.js';
+import { savedStage, type ShiftMirror } from '../services/shiftMirror.js';
 import { finishShiftReport } from '../services/shiftReports.js';
 
 function countsOf({ analysed, found, qualifying, files, notAllowed }: ShiftPreview) {
@@ -258,7 +258,7 @@ export function registerShiftRoutes(
         repoFullName: repoRows[0]?.fullName ?? '',
         branch: repoRows[0]?.selectedBranch ?? 'main',
       },
-      tasks,
+      tasks: tasks.map((task) => ({ ...task, stage: savedStage(task) })),
       events,
       workers: workerRows,
     });

@@ -1,35 +1,49 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
-import {
-  Bell,
-  ChevronDown,
-  LogOut,
-  Menu,
-  ShieldCheck,
-  Terminal,
-  Trash2,
-  User as UserIcon,
-  X,
-} from 'lucide-react';
+import { Bell, ChevronDown, Menu, X } from 'lucide-react';
 import type { GlobalStatus } from '@vigilante/shared';
 import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
+import { recent } from '../../lib/format';
+import { toggleTheme } from '../../lib/theme';
+import { OwlLogo } from '../brand/OwlLogo';
 
 interface AppShellProps {
   children: React.ReactNode;
 }
 
-const STATUS_META: Record<GlobalStatus, { label: string; dot: string; border: string }> = {
-  idle: { label: 'Idle', dot: '#8F703B', border: '#3F3421' },
-  running: { label: 'Running', dot: '#F5A642', border: '#D4A24C' },
-  paused: { label: 'Paused', dot: '#9A968E', border: '#3F3421' },
-  needs_you: { label: 'Needs you', dot: '#E05A5A', border: '#E05A5A' },
+const STATUS: Record<GlobalStatus, string | null> = {
+  idle: null,
+  running: 'Shift running',
+  paused: 'Shift stopping',
+  needs_you: 'Needs you',
 };
+
+const PAGES = [
+  { to: '/dashboard', label: 'Dashboard' },
+  { to: '/repositories', label: 'Repositories' },
+  { to: '/night-shifts', label: 'Shifts' },
+  { to: '/pull-requests', label: 'Pull requests' },
+  { to: '/reports', label: 'Reports' },
+];
+const MORE = [
+  { to: '/settings', label: 'Settings' },
+  { to: '/developer-mode', label: 'Developer mode' },
+  { to: '/help', label: 'Help' },
+];
+const SITE = [
+  { to: '/#how-it-works', label: 'How it works' },
+  { to: '/#safety', label: 'Safety' },
+  { to: '/#faq', label: 'Questions' },
+];
+
+const MENU_ITEM = 'block w-full rounded px-3 py-2 text-left hover:bg-line';
 
 export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const { user, globalStatus, unreadNotifications, refreshSession, logout, logoutAll } =
     useAuth();
   const navigate = useNavigate();
+  const controls = useRef<HTMLDivElement>(null);
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -46,12 +60,22 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
         setAccountOpen(false);
       }
     };
+    const onPointerDown = (e: PointerEvent) => {
+      if (controls.current?.contains(e.target as Node)) return;
+      setNotifOpen(false);
+      setAccountOpen(false);
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
   }, []);
 
   const openNotifications = async () => {
     const next = !notifOpen;
+    setMobileOpen(false);
     setNotifOpen(next);
     setAccountOpen(false);
     if (next && user) {
@@ -93,312 +117,217 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
     navigate('/');
   };
 
-  const statusMeta = STATUS_META[globalStatus];
-
-  const signedInLinks = [
-    { to: '/dashboard', label: 'Dashboard' },
-    { to: '/repositories', label: 'Repositories' },
-    { to: '/night-shifts', label: 'Night shifts' },
-    { to: '/pull-requests', label: 'Pull requests' },
-    { to: '/reports', label: 'Reports' },
-    { to: '/settings', label: 'Settings' },
-    { to: '/developer-mode', label: 'Developer mode' },
-  ];
+  const status = STATUS[globalStatus];
+  const closeAll = () => {
+    setMobileOpen(false);
+    setNotifOpen(false);
+    setAccountOpen(false);
+  };
+  const leave = async (how: () => Promise<void>) => {
+    closeAll();
+    await how();
+    navigate('/');
+  };
 
   return (
-    <div className="relative z-10 flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:bg-[#D4A24C] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#000000]"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-fill focus:px-4 focus:py-2 focus:font-semibold focus:text-on-fill"
       >
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-[#22201C] bg-[#000000]/88 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          {/* Brand Logo */}
-          <Link
-            to={user ? '/dashboard' : '/'}
-            className="flex shrink-0 items-center gap-2.5 focus-visible:outline-[#FFD07B]"
-          >
-            <img
-              src="/assets/vigilante-logo.png"
-              alt="Vigilante"
-              className="h-9 w-16 rounded-sm object-cover object-center border border-[#3F3421]/60"
-            />
-            <div className="hidden sm:block">
-              <span className="font-display gold-gradient-text block text-sm font-bold tracking-[0.2em]">
-                VIGILANTE
-              </span>
-              <span className="hidden text-[9px] font-mono-tabular uppercase tracking-[0.18em] text-[#8F703B] 2xl:block">
-                Overnight Debugging Agent
-              </span>
-            </div>
+      <header className="sticky top-0 z-30 bg-page">
+        <div className="mx-auto flex max-w-[1360px] items-center gap-x-8 px-[clamp(20px,4vw,56px)] py-2.5">
+          <Link to={user ? '/dashboard' : '/'} onClick={closeAll} className="flex shrink-0 items-center gap-2.5">
+            <OwlLogo part="head" className="h-[34px] w-[34px]" />
+            <span className="font-wide text-[21px]">Vigilante</span>
           </Link>
 
-          {/* Desktop Navigation */}
-          {!user ? (
-            <nav aria-label="Primary navigation" className="hidden items-center gap-6 md:flex">
-              <Link to="/" className="text-xs uppercase tracking-[0.14em] text-[#9A968E] hover:text-[#FFD07B]">
-                Home
-              </Link>
-              <a href="/#how-it-works" className="text-xs uppercase tracking-[0.14em] text-[#9A968E] hover:text-[#FFD07B]">
-                How it works
-              </a>
-              <a href="/#features" className="text-xs uppercase tracking-[0.14em] text-[#9A968E] hover:text-[#FFD07B]">
-                Features
-              </a>
-              <a href="/#faq" className="text-xs uppercase tracking-[0.14em] text-[#9A968E] hover:text-[#FFD07B]">
-                FAQ
-              </a>
-              <Link to="/login" className="text-xs uppercase tracking-[0.14em] text-[#F5F2EB] hover:text-[#FFD07B]">
-                Log in
-              </Link>
+          <nav aria-label="Main" className="hidden flex-1 items-center gap-7 lg:flex">
+            {user
+              ? PAGES.map(({ to, label }) => (
+                  <NavLink key={to} to={to} className="nav-link">
+                    {label}
+                  </NavLink>
+                ))
+              : SITE.map(({ to, label }) => (
+                  <a key={to} href={to} className="nav-link">
+                    {label}
+                  </a>
+                ))}
+          </nav>
+
+          <div ref={controls} className="relative ml-auto flex shrink-0 items-center gap-2">
+            {user && status && (
               <Link
-                to="/signup"
-                className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                to="/night-shifts"
+                className={`mr-2 hidden items-center gap-2 font-medium sm:flex ${globalStatus === 'needs_you' ? 'text-need' : 'text-gold'}`}
               >
-                Get started
+                <span
+                  aria-hidden="true"
+                  className={`h-2.5 w-2.5 rounded-full ${globalStatus === 'needs_you' ? 'bg-need' : 'bg-fill'} ${globalStatus === 'running' ? 'animate-pulse' : ''}`}
+                />
+                {status}
               </Link>
-            </nav>
-          ) : (
-            <nav aria-label="Workspace navigation" className="hidden min-w-0 items-center gap-0.5 lg:flex">
-              {signedInLinks.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={({ isActive }) =>
-                    `whitespace-nowrap px-2 py-1.5 text-[11px] uppercase tracking-[0.08em] transition-colors xl:px-2.5 ${
-                      isActive
-                        ? 'border-b-2 border-[#D4A24C] text-[#FFD07B]'
-                        : 'text-[#9A968E] hover:text-[#F5F2EB]'
-                    }`
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              ))}
-            </nav>
-          )}
+            )}
 
-          {/* Right Controls: Status Pill, Notifications Bell, Account Menu (signed in) or Mobile Menu */}
-          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-            {user && (
+            <button
+              type="button"
+              aria-label="Switch between dark and light"
+              onClick={(e) => {
+                const box = e.currentTarget.getBoundingClientRect();
+                toggleTheme({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+              }}
+              className="icon-btn"
+            >
+              <svg width="19" height="19" viewBox="0 0 20 20" aria-hidden="true" className="theme-mark">
+                <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M10 2a8 8 0 0 1 0 16Z" fill="currentColor" />
+              </svg>
+            </button>
+
+            {!user && (
               <>
-                {/* Global Status Pill */}
-                <Link
-                  to="/night-shifts"
-                  aria-label={`Agent status: ${statusMeta.label}`}
-                  className="flex items-center gap-2 border bg-[#09090B] px-2.5 py-1 text-[11px] font-mono-tabular uppercase tracking-[0.14em] text-[#F5F2EB]"
-                  style={{ borderColor: statusMeta.border }}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: statusMeta.dot }}
-                  />
-                  <span className="hidden sm:inline">{statusMeta.label}</span>
+                <Link to="/login" className="btn btn-quiet hidden sm:inline-flex">
+                  Log in
                 </Link>
-
-                {/* Notifications Bell */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    aria-label="Notifications"
-                    aria-expanded={notifOpen}
-                    onClick={openNotifications}
-                    className="relative flex h-9 w-9 items-center justify-center border border-[#22201C] bg-[#09090B] text-[#F5F2EB] hover:border-[#3F3421]"
-                  >
-                    <Bell className="h-4 w-4 text-[#D4A24C]" />
-                    {unreadNotifications > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center bg-[#F5A642] px-1 font-mono-tabular text-[10px] font-bold text-[#000000]">
-                        {unreadNotifications}
-                      </span>
-                    )}
-                  </button>
-
-                  {notifOpen && (
-                    <div
-                      role="region"
-                      aria-label="Notifications feed"
-                      className="hud-panel chamfer-sm absolute right-0 mt-2 w-80 p-3 shadow-2xl"
-                    >
-                      <div className="flex items-center justify-between border-b border-[#22201C] pb-2">
-                        <span className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#8F703B]">
-                          Notifications
-                        </span>
-                        {notifList.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={markAllRead}
-                            className="text-[11px] text-[#D4A24C] hover:text-[#FFD07B]"
-                          >
-                            Mark all read
-                          </button>
-                        )}
-                      </div>
-                      <div className="mt-2 max-h-72 space-y-2 overflow-y-auto">
-                        {notifList.length === 0 ? (
-                          <p className="py-4 text-center text-xs text-[#9A968E]">
-                            No notifications yet.
-                          </p>
-                        ) : (
-                          notifList.map((n) => (
-                            <div
-                              key={n.id}
-                              className={`border p-2.5 text-xs ${
-                                n.readAt
-                                  ? 'border-[#22201C] bg-[#09090B]/60 text-[#9A968E]'
-                                  : 'border-[#3F3421] bg-[#111113] text-[#F5F2EB]'
-                              }`}
-                            >
-                              <div className="font-semibold">{n.title}</div>
-                              <p className="mt-0.5 text-[11px] text-[#9A968E]">{n.body}</p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Account Menu */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    aria-expanded={accountOpen}
-                    onClick={() => {
-                      setAccountOpen((v) => !v);
-                      setNotifOpen(false);
-                    }}
-                    className="flex items-center gap-2 border border-[#22201C] bg-[#09090B] px-2.5 py-1.5 text-xs text-[#F5F2EB] hover:border-[#3F3421]"
-                  >
-                    <UserIcon className="h-3.5 w-3.5 text-[#D4A24C]" />
-                    <span className="hidden max-w-[120px] truncate sm:inline">
-                      {user.githubUsername ? `@${user.githubUsername}` : user.displayName}
-                    </span>
-                    <ChevronDown className="h-3.5 w-3.5 text-[#8F703B]" />
-                  </button>
-
-                  {accountOpen && (
-                    <div className="hud-panel chamfer-sm absolute right-0 mt-2 w-60 p-2">
-                      <div className="border-b border-[#22201C] px-2.5 py-2 text-xs">
-                        <div className="font-semibold text-[#F5F2EB]">{user.displayName}</div>
-                        <div className="truncate font-mono-tabular text-[11px] text-[#9A968E]">
-                          {user.email || `@${user.githubUsername}`}
-                        </div>
-                      </div>
-                      <div className="mt-1 space-y-1">
-                        <Link
-                          to="/help"
-                          onClick={() => setAccountOpen(false)}
-                          className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-[#F5F2EB] hover:bg-[#111113]"
-                        >
-                          <ShieldCheck className="h-3.5 w-3.5 text-[#D4A24C]" /> Help & Tour
-                        </Link>
-                        <Link
-                          to="/settings"
-                          onClick={() => setAccountOpen(false)}
-                          className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-[#F5F2EB] hover:bg-[#111113]"
-                        >
-                          <Terminal className="h-3.5 w-3.5 text-[#D4A24C]" /> Account & Password
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setAccountOpen(false);
-                            await logout();
-                            navigate('/');
-                          }}
-                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-[#F5F2EB] hover:bg-[#111113]"
-                        >
-                          <LogOut className="h-3.5 w-3.5 text-[#8F703B]" /> Log out
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setAccountOpen(false);
-                            await logoutAll();
-                            navigate('/');
-                          }}
-                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-[#9A968E] hover:bg-[#111113] hover:text-[#F5F2EB]"
-                        >
-                          <LogOut className="h-3.5 w-3.5 text-[#8F703B]" /> Log out of all devices
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleDeleteAccount}
-                          className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-[#E05A5A] hover:bg-[#E05A5A]/10"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" /> Delete account & data
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <Link to="/signup" className="btn btn-gold hidden sm:inline-flex">
+                  Get started
+                </Link>
               </>
             )}
 
-            {/* Mobile Hamburger */}
+            {user && (
+              <>
+                <button
+                  type="button"
+                  aria-label={unreadNotifications > 0 ? `Notifications, ${unreadNotifications} new` : 'Notifications'}
+                  aria-expanded={notifOpen}
+                  onClick={() => void openNotifications()}
+                  className="icon-btn relative"
+                >
+                  <Bell className="h-[18px] w-[18px]" />
+                  {unreadNotifications > 0 && (
+                    <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-fill px-1 text-[13px] font-bold leading-none text-on-fill">
+                      {unreadNotifications}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={accountOpen}
+                  onClick={() => {
+                    setAccountOpen((open) => !open);
+                    setNotifOpen(false);
+                    setMobileOpen(false);
+                  }}
+                  className="btn btn-quiet hidden px-4 sm:inline-flex"
+                >
+                  <span className="max-w-[140px] truncate">{user.githubUsername || user.displayName}</span>
+                  <ChevronDown className="h-4 w-4" />
+                </button>
+              </>
+            )}
+
             <button
               type="button"
-              aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-label={mobileOpen ? 'Close the menu' : 'Open the menu'}
               aria-expanded={mobileOpen}
-              onClick={() => setMobileOpen((v) => !v)}
-              className="flex h-9 w-9 items-center justify-center border border-[#22201C] bg-[#09090B] text-[#F5F2EB] lg:hidden"
+              onClick={() => {
+                setMobileOpen((open) => !open);
+                setNotifOpen(false);
+                setAccountOpen(false);
+              }}
+              className="icon-btn lg:hidden"
             >
-              {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-          </div>
-        </div>
 
-        {/* Mobile Drawer */}
-        {mobileOpen && (
-          <div className="border-t border-[#22201C] bg-[#09090B] px-4 py-4 lg:hidden">
-            {!user ? (
-              <div className="flex flex-col gap-3">
-                <Link to="/" onClick={() => setMobileOpen(false)} className="text-xs uppercase tracking-[0.14em] text-[#F5F2EB]">
-                  Home
-                </Link>
-                <a href="/#how-it-works" onClick={() => setMobileOpen(false)} className="text-xs uppercase tracking-[0.14em] text-[#9A968E]">
-                  How it works
-                </a>
-                <a href="/#features" onClick={() => setMobileOpen(false)} className="text-xs uppercase tracking-[0.14em] text-[#9A968E]">
-                  Features
-                </a>
-                <a href="/#faq" onClick={() => setMobileOpen(false)} className="text-xs uppercase tracking-[0.14em] text-[#9A968E]">
-                  FAQ
-                </a>
-                <Link to="/login" onClick={() => setMobileOpen(false)} className="text-xs uppercase tracking-[0.14em] text-[#F5F2EB]">
-                  Log in
-                </Link>
-                <Link
-                  to="/signup"
-                  onClick={() => setMobileOpen(false)}
-                  className="chamfer-sm gold-btn px-4 py-2 text-center text-xs uppercase tracking-[0.14em]"
-                >
-                  Get started
-                </Link>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2.5">
-                {signedInLinks.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setMobileOpen(false)}
-                    className={({ isActive }) =>
-                      `py-1.5 text-xs uppercase tracking-[0.14em] ${
-                        isActive ? 'text-[#FFD07B]' : 'text-[#9A968E]'
-                      }`
-                    }
-                  >
-                    {item.label}
-                  </NavLink>
+            {notifOpen && (
+              <section aria-label="Notifications" className="popover w-[min(380px,calc(100vw-40px))]">
+                <div className="flex items-center justify-between gap-3 px-3 py-2">
+                  <h2 className="font-title text-lg font-semibold">Notifications</h2>
+                  {notifList.some((n) => !n.readAt) && (
+                    <button type="button" onClick={() => void markAllRead()} className="link">
+                      Mark all as read
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-[60vh] overflow-y-auto">
+                  {notifList.length === 0 ? (
+                    <p className="px-3 pb-4 pt-1 text-soft">Nothing yet. You hear from Vigilante when a shift ends or needs you.</p>
+                  ) : (
+                    notifList.map((n) => (
+                      <div key={n.id} className={`rounded px-3 py-2.5 ${n.readAt ? 'text-soft' : 'bg-page'}`}>
+                        <div className="flex justify-between gap-3">
+                          <strong className="font-semibold">{n.title}</strong>
+                          <time dateTime={n.createdAt} className="shrink-0 text-sm text-soft">
+                            {recent(n.createdAt)}
+                          </time>
+                        </div>
+                        <p className="mt-0.5 text-sm text-soft">{n.body}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+            )}
+
+            {user && (accountOpen || mobileOpen) && (
+              <div className="popover w-[min(280px,calc(100vw-40px))]">
+                {mobileOpen && (
+                  <nav aria-label="Main" className="mb-2 border-b border-line pb-2 lg:hidden">
+                    {PAGES.map(({ to, label }) => (
+                      <NavLink key={to} to={to} onClick={closeAll} className={({ isActive }) => `${MENU_ITEM} ${isActive ? 'font-semibold text-gold' : ''}`}>
+                        {label}
+                      </NavLink>
+                    ))}
+                  </nav>
+                )}
+                <div className="px-3 py-2">
+                  <div className="font-semibold">{user.displayName}</div>
+                  <div className="truncate text-sm text-soft">{user.email || user.githubUsername}</div>
+                </div>
+                {MORE.map(({ to, label }) => (
+                  <Link key={to} to={to} onClick={closeAll} className={MENU_ITEM}>
+                    {label}
+                  </Link>
                 ))}
+                <div className="mt-2 border-t border-line pt-2">
+                  <button type="button" onClick={() => void leave(logout)} className={MENU_ITEM}>
+                    Log out
+                  </button>
+                  <button type="button" onClick={() => void leave(logoutAll)} className={MENU_ITEM}>
+                    Log out on all devices
+                  </button>
+                  <button type="button" onClick={() => void handleDeleteAccount()} className={`${MENU_ITEM} text-need`}>
+                    Delete account and data
+                  </button>
+                </div>
               </div>
             )}
+
+            {!user && mobileOpen && (
+              <nav aria-label="Main" className="popover w-60 lg:hidden">
+                {SITE.map(({ to, label }) => (
+                  <a key={to} href={to} onClick={closeAll} className={MENU_ITEM}>
+                    {label}
+                  </a>
+                ))}
+                <div className="mt-2 grid gap-2 border-t border-line p-2 sm:hidden">
+                  <Link to="/login" onClick={closeAll} className="btn btn-quiet">
+                    Log in
+                  </Link>
+                  <Link to="/signup" onClick={closeAll} className="btn btn-gold">
+                    Get started
+                  </Link>
+                </div>
+              </nav>
+            )}
           </div>
-        )}
+        </div>
       </header>
 
       <main id="main-content" tabIndex={-1} className="flex-1 outline-none">

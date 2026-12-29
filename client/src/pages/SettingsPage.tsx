@@ -151,27 +151,24 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="page page-narrow">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
-            Workspace Controls
-          </span>
-          <h1 className="font-display mt-1 text-2xl tracking-[0.14em] text-[#F5F2EB]">
+          <h1 className="page-title">
             Settings
           </h1>
         </div>
         <button
           type="button"
           onClick={handleReplayGuidedTour}
-          className="obsidian-btn flex items-center gap-2 px-4 py-2 text-xs uppercase tracking-[0.14em]"
+          className="btn btn-quiet"
         >
-          <Sparkles className="h-3.5 w-3.5 text-[#D4A24C]" /> Replay guided tour
+          <Sparkles className="h-3.5 w-3.5 text-gold" /> Replay guided tour
         </button>
       </div>
 
       {notice && (
-        <div role="status" className="mb-5 border border-[#34D399]/40 bg-[#34D399]/10 px-4 py-3 text-xs text-[#34D399]">
+        <div role="status" className="rounded mb-5 border border-fill/40 bg-fill/10 px-4 py-3 text-xs text-gold">
           {notice}
         </div>
       )}
@@ -180,10 +177,10 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
         {prefs && (
           <div className="space-y-6">
             {/* Profile, Email Notifications & Schedule */}
-            <form onSubmit={handleSavePreferences} className="hud-panel chamfer-box space-y-6 p-6">
+            <form onSubmit={handleSavePreferences} className="surface space-y-6 p-6">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="set-name" className="block font-mono-tabular text-[11px] uppercase tracking-wider text-[#9A968E]">
+                  <label htmlFor="set-name" className="block tabular-nums text-xs text-soft">
                     Display Name
                   </label>
                   <input
@@ -191,11 +188,11 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB]"
+                    className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
                   />
                 </div>
                 <div>
-                  <label htmlFor="set-gh-owner" className="block font-mono-tabular text-[11px] uppercase tracking-wider text-[#9A968E]">
+                  <label htmlFor="set-gh-owner" className="block tabular-nums text-xs text-soft">
                     Default GitHub Owner (Editable)
                   </label>
                   <input
@@ -204,47 +201,47 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                     value={defaultOwner}
                     onChange={(e) => setDefaultOwner(e.target.value)}
                     placeholder="your-github-username"
-                    className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB]"
+                    className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
                   />
                 </div>
               </div>
 
-              <div className="border-t border-[#22201C] pt-5">
-                <div className="flex items-center gap-2 text-[#D4A24C]">
+              <div className="border-t border-line pt-5">
+                <div className="flex items-center gap-2 text-gold">
                   <Bell className="h-4 w-4" />
-                  <h2 className="font-heading text-sm font-semibold uppercase tracking-wider text-[#F5F2EB]">
+                  <h2 className="font-title text-sm font-semibold text-ink">
                     Email Notifications
                   </h2>
                 </div>
                 <div className="mt-3 grid gap-2 sm:grid-cols-3 text-xs">
-                  <label className="flex items-center gap-2 border border-[#22201C] bg-[#09090B] p-3">
+                  <label className="rounded flex items-center gap-2 border border-line bg-page p-3">
                     <input
                       type="checkbox"
                       checked={prefs.emailNightFinished}
                       onChange={(e) =>
                         setPrefs({ ...prefs, emailNightFinished: e.target.checked })
                       }
-                      className="accent-[#D4A24C]"
+                      className="accent-fill"
                     />
                     Night finished
                   </label>
-                  <label className="flex items-center gap-2 border border-[#22201C] bg-[#09090B] p-3">
+                  <label className="rounded flex items-center gap-2 border border-line bg-page p-3">
                     <input
                       type="checkbox"
                       checked={prefs.emailNeedsYou}
                       onChange={(e) => setPrefs({ ...prefs, emailNeedsYou: e.target.checked })}
-                      className="accent-[#D4A24C]"
+                      className="accent-fill"
                     />
                     Needs you
                   </label>
-                  <label className="flex items-center gap-2 border border-[#22201C] bg-[#09090B] p-3">
+                  <label className="rounded flex items-center gap-2 border border-line bg-page p-3">
                     <input
                       type="checkbox"
                       checked={prefs.emailBudgetReached}
                       onChange={(e) =>
                         setPrefs({ ...prefs, emailBudgetReached: e.target.checked })
                       }
-                      className="accent-[#D4A24C]"
+                      className="accent-fill"
                     />
                     Budget reached
                   </label>
@@ -254,7 +251,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="chamfer-sm gold-btn px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
+                  className="btn btn-gold"
                 >
                   Save preferences
                 </button>
@@ -262,44 +259,44 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
             </form>
 
             {/* Connected Accounts & Policy */}
-            <section className="hud-panel chamfer-box p-6">
-              <div className="flex items-center gap-2 text-[#D4A24C]">
+            <section className="surface p-6">
+              <div className="flex items-center gap-2 text-gold">
                 <Shield className="h-4 w-4" />
-                <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+                <h2 className="font-title text-base font-semibold text-ink">
                   Connected Accounts &amp; Repository Policy
                 </h2>
               </div>
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div className="hud-card flex items-center justify-between p-3 text-xs">
+                <div className="surface flex items-center justify-between p-3 text-xs">
                   <div>
-                    <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
+                    <div className="tabular-nums text-xs text-soft">
                       GitHub OAuth
                     </div>
-                    <div className="mt-0.5 text-[#F5F2EB]">
+                    <div className="mt-0.5 text-ink">
                       {user?.githubUsername ? `@${user.githubUsername}` : 'Not linked'}
                     </div>
                   </div>
                   <a
                     href="/api/auth/github"
-                    className="obsidian-btn px-3 py-1.5 text-[11px] uppercase tracking-wider"
+                    className="btn btn-quiet"
                   >
                     {user?.githubUsername ? 'Relink' : 'Connect'}
                   </a>
                 </div>
 
-                <div className="hud-card flex items-center justify-between p-3 text-xs">
+                <div className="surface flex items-center justify-between p-3 text-xs">
                   <div>
-                    <div className="font-mono-tabular text-[11px] uppercase text-[#8F703B]">
+                    <div className="tabular-nums text-xs text-soft">
                       Google OAuth
                     </div>
-                    <div className="mt-0.5 text-[#F5F2EB]">
+                    <div className="mt-0.5 text-ink">
                       {user?.googleConnected ? user.email || 'Connected' : 'Not linked'}
                     </div>
                   </div>
                   <a
                     href="/api/auth/google"
-                    className="obsidian-btn px-3 py-1.5 text-[11px] uppercase tracking-wider"
+                    className="btn btn-quiet"
                   >
                     {user?.googleConnected ? 'Relink' : 'Connect'}
                   </a>
@@ -309,21 +306,21 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
               <div className="mt-4 flex flex-wrap gap-3">
                 <Link
                   to="/repositories"
-                  className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                  className="btn btn-quiet"
                 >
                   Edit Repo &amp; Reconnect Accounts
                 </Link>
                 <button
                   type="button"
                   onClick={() => handleRevokeIntegration('github')}
-                  className="border border-[#E05A5A]/50 px-3 py-2 text-xs text-[#E05A5A]"
+                  className="rounded border border-need/50 px-3 py-2 text-xs text-need"
                 >
                   Revoke GitHub Token
                 </button>
                 <button
                   type="button"
                   onClick={() => handleRevokeIntegration('sonarqube')}
-                  className="border border-[#E05A5A]/50 px-3 py-2 text-xs text-[#E05A5A]"
+                  className="rounded border border-need/50 px-3 py-2 text-xs text-need"
                 >
                   Revoke SonarQube Token
                 </button>
@@ -331,15 +328,15 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
             </section>
 
             {/* Developer Mode Gate */}
-            <section className="hud-panel chamfer-box p-6">
+            <section className="surface p-6">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-[#D4A24C]">
+                <div className="flex items-center gap-2 text-gold">
                   <Lock className="h-4 w-4" />
-                  <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+                  <h2 className="font-title text-base font-semibold text-ink">
                     Developer Mode
                   </h2>
                 </div>
-                <span className="font-mono-tabular text-xs text-[#FFD07B]">
+                <span className="tabular-nums text-xs text-gold">
                   {user?.developerModeEnabled ? 'UNLOCKED' : 'OFF BY DEFAULT'}
                 </span>
               </div>
@@ -352,7 +349,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                       value={devPassword}
                       onChange={(e) => setDevPassword(e.target.value)}
                       placeholder="Re-enter password to enable Developer Mode"
-                      className="flex-1 border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-xs text-[#F5F2EB]"
+                      className="rounded flex-1 border border-line bg-page px-3.5 py-2 text-xs text-ink"
                     />
                   ) : user?.githubUsername ? (
                     <input
@@ -361,7 +358,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                       value={devGithubHandle}
                       onChange={(e) => setDevGithubHandle(e.target.value)}
                       placeholder={`Confirm GitHub handle (@${user.githubUsername})`}
-                      className="flex-1 border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-xs text-[#F5F2EB]"
+                      className="rounded flex-1 border border-line bg-page px-3.5 py-2 text-xs text-ink"
                     />
                   ) : (
                     <input
@@ -370,12 +367,12 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                       value={devEmailConfirm}
                       onChange={(e) => setDevEmailConfirm(e.target.value)}
                       placeholder={`Confirm signed-in email (${user?.email || ''})`}
-                      className="flex-1 border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-xs text-[#F5F2EB]"
+                      className="rounded flex-1 border border-line bg-page px-3.5 py-2 text-xs text-ink"
                     />
                   ))}
                 <button
                   type="submit"
-                  className="chamfer-sm gold-btn px-5 py-2 text-xs uppercase tracking-[0.14em]"
+                  className="btn btn-gold"
                 >
                   {user?.developerModeEnabled ? 'Disable Developer Mode' : 'Unlock Developer Mode'}
                 </button>
@@ -383,10 +380,10 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
             </section>
 
             {/* Change Password (with OwlPasswordMeter) */}
-            <section className="hud-panel chamfer-box p-6">
-              <div className="flex items-center gap-2 text-[#D4A24C]">
+            <section className="surface p-6">
+              <div className="flex items-center gap-2 text-gold">
                 <KeyRound className="h-4 w-4" />
-                <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+                <h2 className="font-title text-base font-semibold text-ink">
                   {user?.hasPassword ? 'Change Password' : 'Set Local Password'}
                 </h2>
               </div>
@@ -398,7 +395,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="Current password"
-                    className="w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB]"
+                    className="rounded w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
                   />
                 )}
                 <input
@@ -407,7 +404,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="New password"
-                  className="w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB]"
+                  className="rounded w-full border border-line bg-page px-3.5 py-2 text-sm text-ink"
                 />
                 <OwlPasswordMeter
                   password={newPassword}
@@ -416,7 +413,7 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                 <button
                   type="submit"
                   disabled={!pwdStrength.submittable}
-                  className="chamfer-sm gold-btn px-5 py-2 text-xs uppercase tracking-[0.14em]"
+                  className="btn btn-gold"
                 >
                   Update password
                 </button>
@@ -424,8 +421,8 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
             </section>
 
             {/* Session & Account Deletion */}
-            <section className="hud-card border-[#E05A5A]/40 p-6">
-              <h2 className="font-heading text-sm font-semibold uppercase tracking-wider text-[#E05A5A]">
+            <section className="surface border-need/40 p-6">
+              <h2 className="font-title text-sm font-semibold text-need">
                 Session &amp; Account Termination
               </h2>
               <div className="mt-4 flex flex-wrap gap-3">
@@ -435,14 +432,14 @@ export const SettingsPage: React.FC<{ onReplayTour: () => void }> = ({ onReplayT
                     await logoutAll();
                     navigate('/');
                   }}
-                  className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                  className="btn btn-quiet"
                 >
                   Log out of all devices
                 </button>
                 <button
                   type="button"
                   onClick={handleDeleteAccount}
-                  className="border border-[#E05A5A] bg-[#E05A5A]/15 px-4 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#E05A5A]"
+                  className="rounded border border-need bg-need/15 px-4 py-2 text-xs font-semibold text-need"
                 >
                   Delete account &amp; data
                 </button>

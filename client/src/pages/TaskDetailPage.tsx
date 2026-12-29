@@ -56,10 +56,10 @@ export const TaskDetailPage: React.FC = () => {
   }, [loadTask]);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="page">
       <Link
         to={shiftId ? `/night-shifts/${shiftId}` : '/night-shifts'}
-        className="mb-4 inline-flex items-center gap-1.5 font-mono-tabular text-xs text-[#D4A24C] hover:text-[#FFD07B]"
+        className="mb-4 inline-flex items-center gap-1.5 tabular-nums text-xs text-gold hover:text-ink"
       >
         <ArrowLeft className="h-3.5 w-3.5" /> Back to Live Night View
       </Link>
@@ -67,21 +67,21 @@ export const TaskDetailPage: React.FC = () => {
       <StatePanel loading={loading} error={error} onRetry={loadTask} empty={!task}>
         {task && (
           <div className="space-y-6">
-            <header className="hud-panel chamfer-box p-6">
+            <header className="surface p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <span className="font-mono-tabular text-xs text-[#D4A24C]">
+                  <span className="tabular-nums text-xs text-gold">
                     {task.sonarRule} · Line {task.lineNumber}
                   </span>
-                  <h1 className="font-mono-tabular mt-1 text-xl font-semibold text-[#F5F2EB]">
+                  <h1 className="tabular-nums mt-1 text-xl font-semibold text-ink">
                     {task.filePath}
                   </h1>
-                  <p className="mt-2 text-sm text-[#9A968E]">{task.sonarMessage}</p>
+                  <p className="mt-2 text-sm text-soft">{task.sonarMessage}</p>
                 </div>
                 {task.prId && (
                   <Link
                     to="/pull-requests"
-                    className="chamfer-sm gold-btn flex items-center gap-1.5 px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                    className="btn btn-gold"
                   >
                     View Pull Request <ExternalLink className="h-3.5 w-3.5" />
                   </Link>
@@ -89,26 +89,26 @@ export const TaskDetailPage: React.FC = () => {
               </div>
 
               {/* Telemetry Strip */}
-              <div className="mt-5 grid gap-3 border-t border-[#22201C] pt-4 sm:grid-cols-5 font-mono-tabular text-xs">
+              <div className="mt-5 grid gap-3 border-t border-line pt-4 sm:grid-cols-5 tabular-nums text-xs">
                 <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Status</span>
-                  <span className="text-[#F5F2EB] uppercase">{task.status}</span>
+                  <span className="block text-xs text-soft">Status</span>
+                  <span className="text-ink">{task.status}</span>
                 </div>
                 <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Attempts</span>
-                  <span className="text-[#F5F2EB]">{task.attemptCount} / 2</span>
+                  <span className="block text-xs text-soft">Attempts</span>
+                  <span className="text-ink">{task.attemptCount} / 2</span>
                 </div>
                 <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Model</span>
-                  <span className="text-[#F5F2EB]">{task.modelUsed || '—'}</span>
+                  <span className="block text-xs text-soft">Model</span>
+                  <span className="text-ink">{task.modelUsed || '—'}</span>
                 </div>
                 <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Worker</span>
-                  <span className="text-[#F5F2EB]">{task.assignedWorkerId || '—'}</span>
+                  <span className="block text-xs text-soft">Worker</span>
+                  <span className="text-ink">{task.assignedWorkerId || '—'}</span>
                 </div>
                 <div>
-                  <span className="block text-[10px] uppercase text-[#8F703B]">Cost</span>
-                  <span className="text-[#D4A24C]">
+                  <span className="block text-xs text-soft">Cost</span>
+                  <span className="text-gold">
                     ${task.costUsd.toFixed(4)} ({task.tokensUsed} tok)
                   </span>
                 </div>
@@ -117,13 +117,13 @@ export const TaskDetailPage: React.FC = () => {
 
             {/* Failure guidance if applicable */}
             {task.failureReason && (
-              <section className="hud-card border-[#E05A5A]/50 bg-[#E05A5A]/5 p-5">
-                <h2 className="font-heading text-sm font-semibold uppercase tracking-[0.12em] text-[#E05A5A]">
+              <section className="surface border-need/50 bg-need/5 p-5">
+                <h2 className="font-title text-sm font-semibold text-need">
                   Why this stopped &amp; what you can do
                 </h2>
-                <p className="mt-2 text-sm text-[#F5F2EB]">{task.failureReason}</p>
+                <p className="mt-2 text-sm text-ink">{task.failureReason}</p>
                 {task.userActionHint && (
-                  <p className="mt-2 font-mono-tabular text-xs text-[#FFD07B]">
+                  <p className="mt-2 tabular-nums text-xs text-gold">
                     Recommended next step: {task.userActionHint}
                   </p>
                 )}
@@ -132,38 +132,38 @@ export const TaskDetailPage: React.FC = () => {
 
             {/* Triple-Gate Verification Badges */}
             <section className="grid gap-4 sm:grid-cols-2">
-              <div className="hud-card flex items-center justify-between p-4">
-                <span className="font-mono-tabular text-xs uppercase tracking-wider text-[#9A968E]">
+              <div className="surface flex items-center justify-between p-4">
+                <span className="tabular-nums text-xs text-soft">
                   SonarQube Quality Gate
                 </span>
-                <span className="flex items-center gap-1.5 font-mono-tabular text-xs">
+                <span className="flex items-center gap-1.5 tabular-nums text-xs">
                   {task.qualityGateStatus === 'OK' ? (
                     <>
-                      <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
-                      <span className="text-[#34D399]">OK</span>
+                      <CheckCircle2 className="h-4 w-4 text-gold" />
+                      <span className="text-gold">OK</span>
                     </>
                   ) : (
                     <>
-                      <XCircle className="h-4 w-4 text-[#E05A5A]" />
-                      <span className="text-[#E05A5A]">{task.qualityGateStatus || 'Pending'}</span>
+                      <XCircle className="h-4 w-4 text-need" />
+                      <span className="text-need">{task.qualityGateStatus || 'Pending'}</span>
                     </>
                   )}
                 </span>
               </div>
-              <div className="hud-card flex items-center justify-between p-4">
-                <span className="font-mono-tabular text-xs uppercase tracking-wider text-[#9A968E]">
+              <div className="surface flex items-center justify-between p-4">
+                <span className="tabular-nums text-xs text-soft">
                   Issue Verified Gone
                 </span>
-                <span className="flex items-center gap-1.5 font-mono-tabular text-xs">
+                <span className="flex items-center gap-1.5 tabular-nums text-xs">
                   {task.issueGone ? (
                     <>
-                      <CheckCircle2 className="h-4 w-4 text-[#34D399]" />
-                      <span className="text-[#34D399]">Yes — Closed</span>
+                      <CheckCircle2 className="h-4 w-4 text-gold" />
+                      <span className="text-gold">Yes — Closed</span>
                     </>
                   ) : (
                     <>
-                      <XCircle className="h-4 w-4 text-[#E05A5A]" />
-                      <span className="text-[#E05A5A]">Not yet verified</span>
+                      <XCircle className="h-4 w-4 text-need" />
+                      <span className="text-need">Not yet verified</span>
                     </>
                   )}
                 </span>
@@ -173,7 +173,7 @@ export const TaskDetailPage: React.FC = () => {
             {/* Code Diff, of shifts that ran in earlier versions; now it is in the draft pull request */}
             {task.diffText && (
               <section>
-                <h2 className="font-heading mb-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
+                <h2 className="font-title mb-3 text-sm font-semibold text-ink">
                   Single-File Code Diff
                 </h2>
                 <DiffViewer diffText={task.diffText} filePath={task.filePath} />
@@ -182,17 +182,17 @@ export const TaskDetailPage: React.FC = () => {
 
             {/* Test Output & Nested Trace Tree */}
             <div className="grid gap-6 lg:grid-cols-2">
-              <section className="hud-panel p-5">
-                <h2 className="font-heading mb-3 text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
+              <section className="surface p-5">
+                <h2 className="font-title mb-3 text-sm font-semibold text-ink">
                   Test Output
                 </h2>
-                <pre className="max-h-72 overflow-auto border border-[#22201C] bg-[#000000] p-3 font-mono-tabular text-xs text-[#9A968E]">
+                <pre className="rounded max-h-72 overflow-auto border border-line bg-page p-3 tabular-nums text-xs text-soft">
                   {task.testOutput || 'No test output recorded.'}
                 </pre>
               </section>
 
-              <section className="hud-panel p-5">
-                <h2 className="font-heading mb-4 text-sm font-semibold uppercase tracking-[0.14em] text-[#F5F2EB]">
+              <section className="surface p-5">
+                <h2 className="font-title mb-4 text-sm font-semibold text-ink">
                   Nested Execution Trace
                 </h2>
                 <TraceTree nodes={task.trace} />

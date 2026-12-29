@@ -165,6 +165,29 @@ export async function closeGitHubPullRequest(
   if (!res.ok) throw new Error(`GitHub did not close the pull request (${res.status}).`);
 }
 
+/** The change of one file in a pull request, as a unified diff. Null when the pull request does not touch the file. */
+export async function fetchGitHubFileDiff(
+  token: string,
+  owner: string,
+  repo: string,
+  prNumber: number,
+  file: string,
+): Promise<string | null> {
+  const res = await fetch(
+    `https://api.github.com/repos/${owner}/${repo}/pulls/${prNumber}/files?per_page=100`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'Vigilante-Agent',
+      },
+    },
+  );
+  if (!res.ok) throw new Error(`GitHub could not show the changes (${res.status}).`);
+  const files = (await res.json()) as Array<{ filename: string; patch?: string }>;
+  return files.find(({ filename }) => filename === file)?.patch ?? null;
+}
+
 export async function fetchGitHubPullRequestStatus(
   token: string,
   owner: string,

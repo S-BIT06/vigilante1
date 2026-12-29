@@ -57,6 +57,22 @@ function taskStatus({ status, step }: EngineTask): TaskStatus {
   return status === 'needs_human' ? 'needs_you' : (status as TaskStatus);
 }
 
+/** Where the worker is with a file: its own checks and SonarQube's are one status, but two places on the dashboard. */
+export type TaskStage = 'fixing' | 'testing' | 'checking';
+const SONAR_STEPS = ['analysis', 'gate', 'no_new_issues'];
+
+function stageOf(status: TaskStatus, events: EngineEvent[], before: TaskStage | null): TaskStage | null {
+  if (status === 'fixing') return 'fixing';
+  if (status !== 'verifying') return null;
+  const last = events.filter((event) => event.kind === 'verify_step').at(-1);
+  if (last) return SONAR_STEPS.includes(String(last.detail.step)) ? 'checking' : 'testing';
+  return before === 'checking' ? 'checking' : 'testing';
+}
+
+export function savedStage(task: { checkpointStateJson: string }): TaskStage | null {
+  return (JSON.parse(task.checkpointStateJson) as { stage?: TaskStage }).stage ?? null;
+}
+
 function traceStatus(type: TimelineEntry['type']): TraceStep['status'] {
   if (type === 'verification' || type === 'pr_opened') return 'passed';
   return type === 'retry' || type === 'rejection' || type === 'error' ? 'failed' : 'running';
@@ -239,13 +255,15 @@ export class ShiftMirror {
       const lastRun = own.filter((event) => event.kind === 'tirion_run').at(-1);
       const fields = taskFields(task, trace, (lastRun?.detail.model as string | undefined) ?? before?.modelUsed ?? null);
       const prId = task.status === 'done' && task.pr_url ? await this.savePullRequest(shift, id, task) : null;
-      const row = { ...fields, prId };
+      const stageBefore = before ? savedStage(before) : null;
+      const stage = stageOf(fields.status, own, stageBefore);
+      const row = { ...fields, prId, checkpointStateJson: JSON.stringify(stage ? { stage } : {}) };
       await this.db
         .insert(shiftTasks)
         .values({ id, shiftId: shift.id, userId: shift.userId, repositoryId: shift.repositoryId, createdAt: fields.updatedAt, ...row })
         .onConflictDoUpdate({ target: shiftTasks.id, set: row });
-      if (before?.status !== fields.status) {
-        shiftEventBus.emit(shift.id, 'task_update', { taskId: id, status: fields.status, attemptCount: fields.attemptCount });
+      if (before?.status !== fields.status || stageBefore !== stage) {
+        shiftEventBus.emit(shift.id, 'task_update', { taskId: id, status: fields.status, stage, attemptCount: fields.attemptCount });
       }
     }
   }

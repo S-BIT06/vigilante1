@@ -38,11 +38,8 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
-      <div className="hud-panel chamfer-box p-6 sm:p-8">
-        <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
-          Mission Control Access
-        </span>
-        <h1 className="font-display mb-5 mt-2 text-2xl tracking-[0.14em] text-[#F5F2EB]">
+      <div className="surface p-6 sm:p-8">
+        <h1 className="page-title">
           Log In
         </h1>
 
@@ -53,22 +50,22 @@ export const LoginPage: React.FC = () => {
         />
 
         <div className="my-6 flex items-center gap-3">
-          <div className="h-px flex-1 bg-[#22201C]" />
-          <span className="font-mono-tabular text-[10px] uppercase tracking-[0.2em] text-[#8F703B]">
+          <div className="h-px flex-1 bg-line" />
+          <span className="tabular-nums text-xs text-soft">
             Or Email
           </span>
-          <div className="h-px flex-1 bg-[#22201C]" />
+          <div className="h-px flex-1 bg-line" />
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div role="alert" className="border border-[#E05A5A]/50 bg-[#E05A5A]/10 px-4 py-3 text-xs text-[#E05A5A]">
+            <div role="alert" className="rounded border border-need/50 bg-need/10 px-4 py-3 text-xs text-need">
               {error}
             </div>
           )}
 
           <div>
-            <label htmlFor="login-email" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+            <label htmlFor="login-email" className="block tabular-nums text-xs text-soft">
               Email
             </label>
             <input
@@ -78,12 +75,12 @@ export const LoginPage: React.FC = () => {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2.5 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+              className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2.5 text-sm text-ink focus:border-fill focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="login-password" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+            <label htmlFor="login-password" className="block tabular-nums text-xs text-soft">
               Password
             </label>
             <div className="relative mt-1.5">
@@ -94,13 +91,13 @@ export const LoginPage: React.FC = () => {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2.5 pr-10 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                className="rounded w-full border border-line bg-page px-3.5 py-2.5 pr-10 text-sm text-ink focus:border-fill focus:outline-none"
               />
               <button
                 type="button"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                 onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9A968E] hover:text-[#FFD07B]"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-soft hover:text-ink"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
@@ -108,16 +105,16 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-between text-xs">
-            <label className="flex items-center gap-2 text-[#9A968E]">
+            <label className="flex items-center gap-2 text-soft">
               <input
                 type="checkbox"
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
-                className="accent-[#D4A24C]"
+                className="accent-fill"
               />
               Remember me
             </label>
-            <Link to="/forgot-password" className="text-[#D4A24C] hover:text-[#FFD07B]">
+            <Link to="/forgot-password" className="text-gold hover:text-ink">
               Forgot password?
             </Link>
           </div>
@@ -125,15 +122,15 @@ export const LoginPage: React.FC = () => {
           <button
             type="submit"
             disabled={submitting}
-            className="chamfer-sm gold-btn w-full px-5 py-3 text-xs uppercase tracking-[0.16em]"
+            className="btn btn-gold w-full"
           >
             {submitting ? 'Signing in…' : 'Log in'}
           </button>
         </form>
 
-        <p className="mt-6 text-center text-xs text-[#9A968E]">
+        <p className="mt-6 text-center text-xs text-soft">
           Need an account?{' '}
-          <Link to="/signup" className="text-[#D4A24C] hover:text-[#FFD07B]">
+          <Link to="/signup" className="text-gold hover:text-ink">
             Get started
           </Link>
         </p>

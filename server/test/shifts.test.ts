@@ -276,6 +276,14 @@ describe.skipIf(!DATABASE_URL)('shifts on the server', () => {
     expect(view.workers).toMatchObject([{ id: 'vps', status: 'busy', currentTaskId: view.tasks[0].id }]);
     expect(view.events.map((e: { title: string }) => e.title).sort()).toEqual(['Planned fixes in 2 files', 'Started on src/a.js']);
 
+    // The checks run one after the other, and the app knows which one a file is in
+    const stage = async () => (await mirror.sync(), (await show()).tasks[0].stage);
+    expect(view.tasks[0].stage).toBe('fixing');
+    await engine.pool.query(`UPDATE tasks SET step = 'verifying', updated_at = now() WHERE id = $1`, [a]);
+    expect(await stage()).toBe('testing');
+    await addEvent(jobId, a, 'verify_step', { step: 'gate' });
+    expect(await stage()).toBe('checking');
+
     // The rest of the night happens while nobody looks
     await addEvent(jobId, a, 'tirion_run', { model: 'main:model-x', kind: 'ok' });
     await addEvent(jobId, a, 'pr', { url: 'https://github.com/me/app/pull/7', number: 7 });
