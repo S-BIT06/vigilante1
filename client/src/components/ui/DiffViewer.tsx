@@ -52,25 +52,25 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ diffText, filePath }) =>
 
   if (!diffText) {
     return (
-      <div className="hud-card p-4 font-mono-tabular text-xs text-[#9A968E]">
+      <div className="surface p-4 tabular-nums text-xs text-soft">
         No patch generated for {filePath}.
       </div>
     );
   }
 
   return (
-    <div className="hud-card overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#22201C] bg-[#09090B] px-4 py-2.5">
-        <span className="font-mono-tabular text-xs text-[#F5F2EB]">{filePath}</span>
+    <div className="surface overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-panel px-4 py-2.5">
+        <span className="tabular-nums text-xs text-ink">{filePath}</span>
         <div className="flex items-center gap-1" role="group" aria-label="Diff view mode">
           <button
             type="button"
             onClick={() => setMode('unified')}
             aria-pressed={mode === 'unified'}
-            className={`px-2.5 py-1 font-mono-tabular text-[11px] uppercase tracking-wider ${
+            className={`px-2.5 py-1 tabular-nums text-xs   ${
               mode === 'unified'
-                ? 'border border-[#D4A24C] bg-[#D4A24C]/15 text-[#FFD07B]'
-                : 'border border-[#22201C] text-[#9A968E] hover:text-[#F5F2EB]'
+                ? 'border border-fill bg-fill/15 text-gold'
+                : 'border border-line text-soft hover:text-ink'
             }`}
           >
             Unified
@@ -79,10 +79,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ diffText, filePath }) =>
             type="button"
             onClick={() => setMode('split')}
             aria-pressed={mode === 'split'}
-            className={`px-2.5 py-1 font-mono-tabular text-[11px] uppercase tracking-wider ${
+            className={`px-2.5 py-1 tabular-nums text-xs   ${
               mode === 'split'
-                ? 'border border-[#D4A24C] bg-[#D4A24C]/15 text-[#FFD07B]'
-                : 'border border-[#22201C] text-[#9A968E] hover:text-[#F5F2EB]'
+                ? 'border border-fill bg-fill/15 text-gold'
+                : 'border border-line text-soft hover:text-ink'
             }`}
           >
             Side-by-side
@@ -91,25 +91,25 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ diffText, filePath }) =>
       </div>
 
       {mode === 'unified' ? (
-        <div className="overflow-x-auto font-mono-tabular text-xs leading-6">
+        <div className="overflow-x-auto tabular-nums text-xs leading-6">
           {parsed.map((line, i) => {
             const bg =
               line.type === 'add'
-                ? 'bg-[#34D399]/10 text-[#34D399]'
+                ? 'bg-fill/10 text-gold'
                 : line.type === 'del'
-                ? 'bg-[#E05A5A]/10 text-[#E05A5A]'
+                ? 'bg-need/10 text-need'
                 : line.type === 'hunk'
-                ? 'bg-[#111113] text-[#8F703B]'
+                ? 'bg-panel text-soft'
                 : line.type === 'header'
-                ? 'text-[#8F703B]'
-                : 'text-[#F5F2EB]/90';
+                ? 'text-soft'
+                : 'text-ink';
             const sign = line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ';
             return (
               <div key={i} className={`flex whitespace-pre px-3 ${bg}`}>
-                <span className="w-10 shrink-0 select-none text-right pr-2 text-[#9A968E]/50">
+                <span className="w-10 shrink-0 select-none text-right pr-2 text-soft">
                   {line.oldNum ?? ''}
                 </span>
-                <span className="w-10 shrink-0 select-none text-right pr-3 text-[#9A968E]/50">
+                <span className="w-10 shrink-0 select-none text-right pr-3 text-soft">
                   {line.newNum ?? ''}
                 </span>
                 <span className="w-4 shrink-0 select-none">{sign}</span>
@@ -119,8 +119,8 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ diffText, filePath }) =>
           })}
         </div>
       ) : (
-        <div className="grid grid-cols-1 overflow-x-auto font-mono-tabular text-xs leading-6 md:grid-cols-2">
-          <div className="border-b border-[#22201C] md:border-b-0 md:border-r">
+        <div className="grid grid-cols-1 overflow-x-auto tabular-nums text-xs leading-6 md:grid-cols-2">
+          <div className="border-b border-line md:border-b-0 md:border-r">
             {parsed
               .filter((l) => l.type !== 'add')
               .map((line, i) => (
@@ -128,10 +128,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ diffText, filePath }) =>
                   key={i}
                   className={`flex whitespace-pre px-3 ${
                     line.type === 'del'
-                      ? 'bg-[#E05A5A]/10 text-[#E05A5A]'
+                      ? 'bg-need/10 text-need'
                       : line.type === 'hunk'
-                      ? 'bg-[#111113] text-[#8F703B]'
-                      : 'text-[#9A968E]'
+                      ? 'bg-panel text-soft'
+                      : 'text-soft'
                   }`}
                 >
                   <span className="w-10 shrink-0 select-none pr-3 text-right opacity-50">
@@ -149,10 +149,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({ diffText, filePath }) =>
                   key={i}
                   className={`flex whitespace-pre px-3 ${
                     line.type === 'add'
-                      ? 'bg-[#34D399]/10 text-[#34D399]'
+                      ? 'bg-fill/10 text-gold'
                       : line.type === 'hunk'
-                      ? 'bg-[#111113] text-[#8F703B]'
-                      : 'text-[#F5F2EB]/90'
+                      ? 'bg-panel text-soft'
+                      : 'text-ink'
                   }`}
                 >
                   <span className="w-10 shrink-0 select-none pr-3 text-right opacity-50">

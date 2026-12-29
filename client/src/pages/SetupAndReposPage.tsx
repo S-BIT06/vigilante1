@@ -222,20 +222,20 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
   ];
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="page page-narrow">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
+          <span className="tabular-nums text-xs text-soft">
             {mode === 'setup' ? 'First-Time Setup Wizard' : 'Repository Target & Integrations'}
           </span>
-          <h1 className="font-display mt-1 text-2xl tracking-[0.14em] text-[#F5F2EB]">
+          <h1 className="page-title">
             {mode === 'setup' ? 'Configure Night Shift' : 'Repositories'}
           </h1>
         </div>
         {editingId && (
           <Link
             to={`/prescan?repoId=${editingId}`}
-            className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+            className="btn btn-gold"
           >
             Run Pre-scan
           </Link>
@@ -252,22 +252,22 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                 key={s.num}
                 type="button"
                 onClick={() => (mode === 'setup' ? setWizardStep(s.num) : undefined)}
-                className={`hud-card flex items-center gap-2 px-3 py-2.5 text-left ${
-                  active ? 'border-[#D4A24C] bg-[#111113]' : ''
+                className={`surface flex items-center gap-2 px-3 py-2.5 text-left ${
+                  active ? 'border-fill bg-panel' : ''
                 }`}
               >
                 <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center font-mono-tabular text-[11px] ${
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center tabular-nums text-xs ${
                     s.done
-                      ? 'bg-[#34D399]/20 text-[#34D399]'
+                      ? 'bg-fill/20 text-gold'
                       : active
-                      ? 'bg-[#D4A24C] text-[#000000] font-bold'
-                      : 'bg-[#22201C] text-[#9A968E]'
+                      ? 'bg-fill text-on-fill font-bold'
+                      : 'bg-line text-soft'
                   }`}
                 >
                   {s.done ? <Check className="h-3 w-3" /> : s.num}
                 </span>
-                <span className="truncate text-xs text-[#F5F2EB]">{s.label}</span>
+                <span className="truncate text-xs text-ink">{s.label}</span>
               </button>
             );
           })}
@@ -278,8 +278,8 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
             role="status"
             className={`mb-5 border px-4 py-3 text-xs ${
               feedback.kind === 'ok'
-                ? 'border-[#34D399]/40 bg-[#34D399]/10 text-[#34D399]'
-                : 'border-[#E05A5A]/50 bg-[#E05A5A]/10 text-[#E05A5A]'
+                ? 'border-fill/40 bg-fill/10 text-gold'
+                : 'border-need/50 bg-need/10 text-need'
             }`}
           >
             {feedback.text}
@@ -287,7 +287,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
         )}
 
         {busyMsg && (
-          <div className="mb-5 flex items-center gap-2 border border-[#3F3421] bg-[#09090B] px-4 py-3 font-mono-tabular text-xs text-[#FFD07B]">
+          <div className="rounded mb-5 flex items-center gap-2 border border-line bg-page px-4 py-3 tabular-nums text-xs text-gold">
             <Loader2 className="h-4 w-4 animate-spin" />
             {busyMsg}
           </div>
@@ -296,45 +296,45 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
         <div className="space-y-6">
           {/* Step 1: GitHub */}
           {(mode === 'repositories' || step === 1) && (
-            <section className="hud-panel chamfer-box p-6">
+            <section className="surface p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <Github className="h-5 w-5 text-[#D4A24C]" />
-                  <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
+                  <Github className="h-5 w-5 text-gold" />
+                  <h2 className="font-title text-lg font-semibold text-ink">
                     1. Connect GitHub
                   </h2>
                 </div>
                 {integrations?.github.connected && (
-                  <span className="flex items-center gap-1.5 font-mono-tabular text-xs text-[#34D399]">
+                  <span className="flex items-center gap-1.5 tabular-nums text-xs text-gold">
                     <CheckCircle2 className="h-4 w-4" /> Connected as @{integrations.github.username}
                   </span>
                 )}
               </div>
-              <p className="mt-2 text-sm text-[#9A968E]">
+              <p className="mt-2 text-sm text-soft">
                 Vigilante needs to read the code, push fix branches, and open draft pull requests.
               </p>
 
               <div className="mt-4 flex flex-wrap gap-3">
                 <a
                   href="/api/auth/github"
-                  className="chamfer-sm obsidian-btn inline-flex items-center gap-2 px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                  className="btn btn-quiet inline-flex"
                 >
-                  <Github className="h-4 w-4 text-[#FFD07B]" />
+                  <Github className="h-4 w-4 text-gold" />
                   {integrations?.github.connected ? 'Reconnect via GitHub OAuth' : 'Connect with GitHub OAuth'}
                 </a>
                 {mode === 'setup' && integrations?.github.connected && (
                   <button
                     type="button"
                     onClick={() => setWizardStep(2)}
-                    className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                    className="btn btn-gold"
                   >
                     Continue to Step 2
                   </button>
                 )}
               </div>
 
-              <form onSubmit={handleSaveGithubToken} className="mt-5 border-t border-[#22201C] pt-4">
-                <label htmlFor="gh-pat" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#8F703B]">
+              <form onSubmit={handleSaveGithubToken} className="mt-5 border-t border-line pt-4">
+                <label htmlFor="gh-pat" className="block tabular-nums text-xs text-soft">
                   Or paste a fine-grained GitHub token
                 </label>
                 <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -344,12 +344,12 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                     value={ghPat}
                     onChange={(e) => setGhPat(e.target.value)}
                     placeholder="github_pat_..."
-                    className="flex-1 border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                    className="rounded flex-1 border border-line bg-page px-3.5 py-2 text-sm text-ink focus:border-fill focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={!ghPat.trim()}
-                    className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em] disabled:opacity-40"
+                    className="btn btn-quiet disabled:opacity-40"
                   >
                     Save token
                   </button>
@@ -360,16 +360,16 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
 
           {/* Step 2: SonarQube Cloud */}
           {(mode === 'repositories' || step === 2) && (
-            <section className="hud-panel chamfer-box p-6">
+            <section className="surface p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <Shield className="h-5 w-5 text-[#D4A24C]" />
-                  <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
+                  <Shield className="h-5 w-5 text-gold" />
+                  <h2 className="font-title text-lg font-semibold text-ink">
                     2. Connect SonarQube Cloud
                   </h2>
                 </div>
                 {integrations?.sonarqube.connected && (
-                  <span className="font-mono-tabular text-xs text-[#34D399]">
+                  <span className="tabular-nums text-xs text-gold">
                     Token saved (••••{integrations.sonarqube.last4})
                   </span>
                 )}
@@ -377,7 +377,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
 
               <form onSubmit={handleSaveSonar} className="mt-4 space-y-3">
                 <div>
-                  <label htmlFor="sonar-token" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                  <label htmlFor="sonar-token" className="block tabular-nums text-xs text-soft">
                     SonarQube Cloud Token
                   </label>
                   <input
@@ -387,13 +387,13 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                     value={sonarToken}
                     onChange={(e) => setSonarToken(e.target.value)}
                     placeholder="squ_..."
-                    className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                    className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink focus:border-fill focus:outline-none"
                   />
                 </div>
                 <div className="flex gap-2">
                   <button
                     type="submit"
-                    className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                    className="btn btn-gold"
                   >
                     Verify &amp; Save SonarQube
                   </button>
@@ -401,7 +401,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                     <button
                       type="button"
                       onClick={() => setWizardStep(3)}
-                      className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                      className="btn btn-quiet"
                     >
                       Next step
                     </button>
@@ -413,11 +413,11 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
 
           {/* Step 3: Repository & Branch (Defaults to logged-in GitHub account, 100% editable!) */}
           {(mode === 'repositories' || step === 3) && (
-            <section className="hud-panel chamfer-box p-6">
+            <section className="surface p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
-                  <Edit3 className="h-5 w-5 text-[#D4A24C]" />
-                  <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
+                  <Edit3 className="h-5 w-5 text-gold" />
+                  <h2 className="font-title text-lg font-semibold text-ink">
                     3. Repositories
                   </h2>
                 </div>
@@ -425,7 +425,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                   <button
                     type="button"
                     onClick={addAnotherRepo}
-                    className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                    className="btn btn-quiet"
                   >
                     Connect another
                   </button>
@@ -440,17 +440,17 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                       type="button"
                       aria-pressed={r.id === editingId}
                       onClick={() => editRepo(r)}
-                      className={`border px-3 py-2 font-mono-tabular text-xs ${
+                      className={`border px-3 py-2 tabular-nums text-xs ${
                         r.id === editingId
-                          ? 'border-[#D4A24C] bg-[#D4A24C]/15 text-[#FFD07B]'
-                          : 'border-[#22201C] bg-[#09090B] text-[#9A968E] hover:text-[#F5F2EB]'
+                          ? 'border-fill bg-fill/15 text-gold'
+                          : 'border-line bg-panel text-soft hover:text-ink'
                       }`}
                     >
                       {r.fullName} ({r.selectedBranch})
                     </button>
                   ))}
                   {!editingId && (
-                    <span className="border border-dashed border-[#D4A24C] px-3 py-2 font-mono-tabular text-xs text-[#FFD07B]">
+                    <span className="rounded border border-dashed border-fill px-3 py-2 tabular-nums text-xs text-gold">
                       New repository
                     </span>
                   )}
@@ -459,7 +459,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
 
               {ghRepos.length > 0 && (
                 <div className="mt-4">
-                  <label htmlFor="gh-repo-picker" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                  <label htmlFor="gh-repo-picker" className="block tabular-nums text-xs text-soft">
                     Pick from your GitHub repositories {suggestedDefault ? `(Default: ${suggestedDefault})` : ''}
                   </label>
                   <select
@@ -475,7 +475,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                         setSonarProjectKey('');
                       }
                     }}
-                    className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2.5 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                    className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2.5 text-sm text-ink focus:border-fill focus:outline-none"
                   >
                     <option value="/">— Select or edit manually below —</option>
                     {ghRepos.map((r) => (
@@ -490,7 +490,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
               <form onSubmit={handleSaveRepo} className="mt-4 space-y-4">
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label htmlFor="repo-owner" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                    <label htmlFor="repo-owner" className="block tabular-nums text-xs text-soft">
                       GitHub Owner / Org
                     </label>
                     <input
@@ -500,11 +500,11 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                       value={ownerInput}
                       onChange={(e) => setOwnerInput(e.target.value)}
                       placeholder={user?.defaultGithubOwner || 'octocat'}
-                      className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                      className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink focus:border-fill focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label htmlFor="repo-name" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                    <label htmlFor="repo-name" className="block tabular-nums text-xs text-soft">
                       Repository Name
                     </label>
                     <input
@@ -514,11 +514,11 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                       value={repoInput}
                       onChange={(e) => setRepoInput(e.target.value)}
                       placeholder="my-service"
-                      className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                      className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink focus:border-fill focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label htmlFor="repo-branch" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                    <label htmlFor="repo-branch" className="block tabular-nums text-xs text-soft">
                       Base Branch
                     </label>
                     <input
@@ -528,14 +528,14 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                       value={branchInput}
                       onChange={(e) => setBranchInput(e.target.value)}
                       placeholder="main"
-                      className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                      className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink focus:border-fill focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="repo-sonar-key" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                  <label htmlFor="repo-sonar-key" className="block tabular-nums text-xs text-soft">
                     SonarQube Project Key
                   </label>
                   <input
@@ -544,11 +544,11 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                     value={sonarProjectKey}
                     onChange={(e) => setSonarProjectKey(e.target.value)}
                     placeholder={`${ownerInput || 'owner'}_${repoInput || 'repo'}`}
-                    className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                    className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink focus:border-fill focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label htmlFor="repo-sonar-org" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+                  <label htmlFor="repo-sonar-org" className="block tabular-nums text-xs text-soft">
                     SonarQube Organization (found for you if empty)
                   </label>
                   <input
@@ -556,7 +556,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                     type="text"
                     value={sonarOrg}
                     onChange={(e) => setSonarOrg(e.target.value)}
-                    className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                    className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2 text-sm text-ink focus:border-fill focus:outline-none"
                   />
                 </div>
                 </div>
@@ -564,7 +564,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                 <div className="flex gap-2">
                   <button
                     type="submit"
-                    className="chamfer-sm gold-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                    className="btn btn-gold"
                   >
                     {editingId ? 'Save changes' : 'Connect repository'}
                   </button>
@@ -572,7 +572,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                     <button
                       type="button"
                       onClick={() => setWizardStep(4)}
-                      className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                      className="btn btn-quiet"
                     >
                       Next step
                     </button>
@@ -584,11 +584,11 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
 
           {/* Step 4: Launch Pre-Scan */}
           {mode === 'setup' && step === 4 && (
-            <section className="hud-panel chamfer-box p-6">
-              <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
+            <section className="surface p-6">
+              <h2 className="font-title text-lg font-semibold text-ink">
                 4. Run Pre-Scan Readiness Check
               </h2>
-              <p className="mt-2 text-sm text-[#9A968E]">
+              <p className="mt-2 text-sm text-soft">
                 Before launching a night shift, Vigilante checks repository access, SonarQube,
                 branch protection, your server, and what it would fix.
               </p>
@@ -597,7 +597,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                   <button
                     type="button"
                     onClick={() => navigate(`/prescan?repoId=${editingRepo.id}`)}
-                    className="chamfer-sm gold-btn px-6 py-3 text-xs uppercase tracking-[0.16em]"
+                    className="btn btn-gold"
                   >
                     Open Pre-Scan for {editingRepo.fullName}
                   </button>
@@ -605,7 +605,7 @@ export const SetupAndReposPage: React.FC<{ mode: 'setup' | 'repositories' }> = (
                   <button
                     type="button"
                     onClick={() => setWizardStep(3)}
-                    className="obsidian-btn px-4 py-2 text-xs uppercase tracking-[0.14em]"
+                    className="btn btn-quiet"
                   >
                     Choose a repository in Step 3 first
                   </button>

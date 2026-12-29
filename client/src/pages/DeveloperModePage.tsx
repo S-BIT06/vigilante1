@@ -80,20 +80,20 @@ export const DeveloperModePage: React.FC = () => {
   if (!user?.developerModeEnabled) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-        <div className="hud-panel chamfer-box p-8 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center border border-[#3F3421] bg-[#09090B]">
-            <Lock className="h-5 w-5 text-[#D4A24C]" />
+        <div className="surface p-8 text-center">
+          <div className="rounded mx-auto flex h-12 w-12 items-center justify-center border border-line bg-page">
+            <Lock className="h-5 w-5 text-gold" />
           </div>
-          <h1 className="font-display mt-4 text-xl tracking-[0.14em] text-[#F5F2EB]">
+          <h1 className="page-title">
             Developer Mode is Off
           </h1>
-          <p className="mt-2 text-sm text-[#9A968E]">
+          <p className="mt-2 text-sm text-soft">
             Developer Mode lets you customize separate Attempt 1 and Repair Attempt 2 models for
             Tirion and Omega. Enable it in Settings after re-verifying your password.
           </p>
           <Link
             to="/settings"
-            className="chamfer-sm gold-btn mt-6 inline-block px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
+            className="btn btn-gold mt-6"
           >
             Go to Settings to Unlock
           </Link>
@@ -184,30 +184,27 @@ export const DeveloperModePage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="page">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
-            Advanced Agent Routing
-          </span>
-          <h1 className="font-display mt-1 text-2xl tracking-[0.14em] text-[#F5F2EB]">
+          <h1 className="page-title">
             Developer Mode
           </h1>
-          <p className="mt-1 text-xs text-[#9A968E]">
+          <p className="mt-1 text-xs text-soft">
             Shifts use the models signed in on your server, not these keys. Keys are encrypted at rest and never shown again.
           </p>
         </div>
         <button
           type="button"
           onClick={handleResetDefaults}
-          className="obsidian-btn flex items-center gap-2 px-4 py-2 text-xs uppercase tracking-[0.14em]"
+          className="btn btn-quiet"
         >
-          <RotateCcw className="h-3.5 w-3.5 text-[#D4A24C]" /> Reset to default
+          <RotateCcw className="h-3.5 w-3.5 text-gold" /> Reset to default
         </button>
       </div>
 
       {banner && (
-        <div role="status" className="mb-5 border border-[#34D399]/40 bg-[#34D399]/10 px-4 py-3 text-xs text-[#34D399]">
+        <div role="status" className="rounded mb-5 border border-fill/40 bg-fill/10 px-4 py-3 text-xs text-gold">
           {banner}
         </div>
       )}
@@ -221,18 +218,18 @@ export const DeveloperModePage: React.FC = () => {
                 const test = testResults[slotKey];
                 const hasCustomUrl = Boolean(cfg.customEndpoint?.trim());
                 return (
-                  <section key={slotKey} className="hud-panel chamfer-box space-y-4 p-6">
+                  <section key={slotKey} className="surface space-y-4 p-6">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+                        <h2 className="font-title text-base font-semibold text-ink">
                           {SLOT_LABELS[slotKey].title}
                         </h2>
-                        <p className="mt-0.5 text-xs text-[#9A968E]">
+                        <p className="mt-0.5 text-xs text-soft">
                           {SLOT_LABELS[slotKey].subtitle}
                         </p>
                       </div>
                       {cfg.hasKey && (
-                        <span className="flex items-center gap-1 border border-[#34D399]/40 bg-[#34D399]/10 px-2 py-0.5 font-mono-tabular text-[10px] text-[#34D399]">
+                        <span className="rounded flex items-center gap-1 border border-fill/40 bg-fill/10 px-2 py-0.5 tabular-nums text-xs text-gold">
                           <KeyRound className="h-3 w-3" /> ••••{cfg.last4}
                         </span>
                       )}
@@ -240,13 +237,13 @@ export const DeveloperModePage: React.FC = () => {
 
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="block font-mono-tabular text-[10px] uppercase tracking-wider text-[#8F703B]">
+                        <label className="block tabular-nums text-xs text-soft">
                           Provider
                         </label>
                         <select
                           value={cfg.provider}
                           onChange={(e) => updateSlotField(slotKey, 'provider', e.target.value)}
-                          className="mt-1 w-full border border-[#22201C] bg-[#09090B] px-3 py-2 text-xs text-[#F5F2EB]"
+                          className="rounded mt-1 w-full border border-line bg-page px-3 py-2 text-xs text-ink"
                         >
                           <option value="openai">OpenAI</option>
                           <option value="anthropic">Anthropic</option>
@@ -255,7 +252,7 @@ export const DeveloperModePage: React.FC = () => {
                         </select>
                       </div>
                       <div>
-                        <label className="block font-mono-tabular text-[10px] uppercase tracking-wider text-[#8F703B]">
+                        <label className="block tabular-nums text-xs text-soft">
                           Model Name
                         </label>
                         <input
@@ -263,13 +260,13 @@ export const DeveloperModePage: React.FC = () => {
                           value={cfg.modelName}
                           onChange={(e) => updateSlotField(slotKey, 'modelName', e.target.value)}
                           placeholder="gpt-4o-mini"
-                          className="font-mono-tabular mt-1 w-full border border-[#22201C] bg-[#09090B] px-3 py-2 text-xs text-[#F5F2EB]"
+                          className="rounded tabular-nums mt-1 w-full border border-line bg-page px-3 py-2 text-xs text-ink"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block font-mono-tabular text-[10px] uppercase tracking-wider text-[#8F703B]">
+                      <label className="block tabular-nums text-xs text-soft">
                         API Key {cfg.hasKey ? '(leave blank to keep stored key)' : ''}
                       </label>
                       <input
@@ -279,12 +276,12 @@ export const DeveloperModePage: React.FC = () => {
                           setDraftKeys((prev) => ({ ...prev, [slotKey]: e.target.value }))
                         }
                         placeholder={cfg.hasKey ? `Stored (••••${cfg.last4})` : 'Enter API key'}
-                        className="font-mono-tabular mt-1 w-full border border-[#22201C] bg-[#09090B] px-3 py-2 text-xs text-[#F5F2EB]"
+                        className="rounded tabular-nums mt-1 w-full border border-line bg-page px-3 py-2 text-xs text-ink"
                       />
                     </div>
 
                     <div>
-                      <label className="block font-mono-tabular text-[10px] uppercase tracking-wider text-[#8F703B]">
+                      <label className="block tabular-nums text-xs text-soft">
                         Custom Endpoint (optional)
                       </label>
                       <input
@@ -292,10 +289,10 @@ export const DeveloperModePage: React.FC = () => {
                         value={cfg.customEndpoint}
                         onChange={(e) => updateSlotField(slotKey, 'customEndpoint', e.target.value)}
                         placeholder="https://your-gateway.example.com/v1"
-                        className="font-mono-tabular mt-1 w-full border border-[#22201C] bg-[#09090B] px-3 py-2 text-xs text-[#F5F2EB]"
+                        className="rounded tabular-nums mt-1 w-full border border-line bg-page px-3 py-2 text-xs text-ink"
                       />
                       {(hasCustomUrl || cfg.provider === 'custom') && (
-                        <div className="mt-2 flex items-start gap-2 border border-[#F5A642]/40 bg-[#F5A642]/10 p-2.5 text-[11px] text-[#F5A642]">
+                        <div className="rounded mt-2 flex items-start gap-2 border border-fill/40 bg-fill/10 p-2.5 text-xs text-gold">
                           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <span>
                             Warning: a custom endpoint receives your repository source code during
@@ -309,8 +306,8 @@ export const DeveloperModePage: React.FC = () => {
                       <div
                         className={`flex items-center gap-2 border px-3 py-2 text-xs ${
                           test.ok
-                            ? 'border-[#34D399]/40 bg-[#34D399]/10 text-[#34D399]'
-                            : 'border-[#E05A5A]/40 bg-[#E05A5A]/10 text-[#E05A5A]'
+                            ? 'border-fill/40 bg-fill/10 text-gold'
+                            : 'border-need/40 bg-need/10 text-need'
                         }`}
                       >
                         {test.ok && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
@@ -323,14 +320,14 @@ export const DeveloperModePage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleTest(slotKey)}
-                          className="obsidian-btn px-3 py-1.5 font-mono-tabular text-[11px] uppercase"
+                          className="btn btn-quiet"
                         >
                           Test connection
                         </button>
                         <button
                           type="button"
                           onClick={() => handleSaveSlot(slotKey)}
-                          className="chamfer-sm gold-btn px-4 py-1.5 font-mono-tabular text-[11px] uppercase"
+                          className="btn btn-gold"
                         >
                           Test &amp; Save
                         </button>
@@ -339,7 +336,7 @@ export const DeveloperModePage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleRemoveKey(slotKey)}
-                          className="flex items-center gap-1 font-mono-tabular text-[11px] text-[#E05A5A] hover:underline"
+                          className="flex items-center gap-1 tabular-nums text-xs text-need hover:underline"
                         >
                           <Trash2 className="h-3 w-3" /> Remove key
                         </button>
@@ -353,12 +350,12 @@ export const DeveloperModePage: React.FC = () => {
             {/* Real Telemetry: Tokens & Cost per Model + Pass Rate per Rule */}
             {metrics && (
               <div className="grid gap-6 md:grid-cols-2">
-                <section className="hud-panel p-6">
-                  <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+                <section className="surface p-6">
+                  <h2 className="font-title text-base font-semibold text-ink">
                     Tokens &amp; Cost per Model
                   </h2>
                   {metrics.models.length === 0 ? (
-                    <p className="mt-3 text-xs text-[#9A968E]">
+                    <p className="mt-3 text-xs text-soft">
                       No tasks executed yet — telemetry populates after your first shift.
                     </p>
                   ) : (
@@ -366,10 +363,10 @@ export const DeveloperModePage: React.FC = () => {
                       {metrics.models.map((m) => (
                         <div
                           key={m.model}
-                          className="flex items-center justify-between border border-[#22201C] bg-[#09090B] px-3.5 py-2.5 font-mono-tabular text-xs"
+                          className="rounded flex items-center justify-between border border-line bg-page px-3.5 py-2.5 tabular-nums text-xs"
                         >
-                          <span className="text-[#F5F2EB]">{m.model}</span>
-                          <span className="text-[#D4A24C]">
+                          <span className="text-ink">{m.model}</span>
+                          <span className="text-gold">
                             {m.tokens.toLocaleString()} tok · ${m.costUsd.toFixed(4)}
                           </span>
                         </div>
@@ -378,12 +375,12 @@ export const DeveloperModePage: React.FC = () => {
                   )}
                 </section>
 
-                <section className="hud-panel p-6">
-                  <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+                <section className="surface p-6">
+                  <h2 className="font-title text-base font-semibold text-ink">
                     Pass Rate per SonarQube Rule
                   </h2>
                   {metrics.rules.length === 0 ? (
-                    <p className="mt-3 text-xs text-[#9A968E]">
+                    <p className="mt-3 text-xs text-soft">
                       No rule attempts recorded yet.
                     </p>
                   ) : (
@@ -391,10 +388,10 @@ export const DeveloperModePage: React.FC = () => {
                       {metrics.rules.map((r) => (
                         <div
                           key={r.rule}
-                          className="flex items-center justify-between border border-[#22201C] bg-[#09090B] px-3.5 py-2.5 font-mono-tabular text-xs"
+                          className="rounded flex items-center justify-between border border-line bg-page px-3.5 py-2.5 tabular-nums text-xs"
                         >
-                          <span className="text-[#F5F2EB]">{r.rule}</span>
-                          <span className="text-[#34D399]">
+                          <span className="text-ink">{r.rule}</span>
+                          <span className="text-gold">
                             {r.passRate}% ({r.passed}/{r.total})
                           </span>
                         </div>

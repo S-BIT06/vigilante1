@@ -30,24 +30,24 @@ export const VerifyEmailPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-md px-4 py-16">
-      <div className="hud-panel chamfer-box p-8 text-center">
-        <h1 className="font-display text-xl tracking-[0.14em] text-[#F5F2EB]">
+      <div className="surface p-8 text-center">
+        <h1 className="page-title">
           Email Verification
         </h1>
         <p
           className={`mt-4 text-sm ${
             status === 'ok'
-              ? 'text-[#34D399]'
+              ? 'text-gold'
               : status === 'error'
-              ? 'text-[#E05A5A]'
-              : 'text-[#9A968E]'
+              ? 'text-need'
+              : 'text-soft'
           }`}
         >
           {message}
         </p>
         <Link
           to="/login"
-          className="chamfer-sm gold-btn mt-6 inline-block px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
+          className="btn btn-gold mt-6"
         >
           Continue to Log in
         </Link>
@@ -77,21 +77,21 @@ export const ForgotPasswordPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-md px-4 py-16">
-      <div className="hud-panel chamfer-box p-8">
-        <h1 className="font-display text-xl tracking-[0.14em] text-[#F5F2EB]">
+      <div className="surface p-8">
+        <h1 className="page-title">
           Reset Password
         </h1>
-        <p className="mt-2 text-sm text-[#9A968E]">
+        <p className="mt-2 text-sm text-soft">
           Enter your email to receive an expiring single-use reset link.
         </p>
         {sent ? (
-          <div className="mt-5 border border-[#3F3421] bg-[#09090B] p-4 text-sm text-[#F5F2EB]">
+          <div className="rounded mt-5 border border-line bg-page p-4 text-sm text-ink">
             {sent}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             <div>
-              <label htmlFor="forgot-email" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+              <label htmlFor="forgot-email" className="block tabular-nums text-xs text-soft">
                 Email
               </label>
               <input
@@ -100,13 +100,13 @@ export const ForgotPasswordPage: React.FC = () => {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="mt-1.5 w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2.5 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                className="rounded mt-1.5 w-full border border-line bg-page px-3.5 py-2.5 text-sm text-ink focus:border-fill focus:outline-none"
               />
             </div>
             <button
               type="submit"
               disabled={submitting}
-              className="chamfer-sm gold-btn w-full px-5 py-3 text-xs uppercase tracking-[0.16em]"
+              className="btn btn-gold w-full"
             >
               {submitting ? 'Sending…' : 'Send reset link'}
             </button>
@@ -148,17 +148,17 @@ export const ResetPasswordPage: React.FC = () => {
 
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
-      <div className="hud-panel chamfer-box p-6 sm:p-8">
-        <h1 className="font-display text-xl tracking-[0.14em] text-[#F5F2EB]">
+      <div className="surface p-6 sm:p-8">
+        <h1 className="page-title">
           Choose New Password
         </h1>
 
         {done ? (
           <div className="mt-5 space-y-4">
-            <p className="text-sm text-[#34D399]">Password updated and active sessions cleared.</p>
+            <p className="text-sm text-gold">Password updated and active sessions cleared.</p>
             <Link
               to="/login"
-              className="chamfer-sm gold-btn inline-block px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
+              className="btn btn-gold"
             >
               Log in with new password
             </Link>
@@ -166,12 +166,12 @@ export const ResetPasswordPage: React.FC = () => {
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
             {error && (
-              <div role="alert" className="border border-[#E05A5A]/50 bg-[#E05A5A]/10 px-4 py-3 text-xs text-[#E05A5A]">
+              <div role="alert" className="rounded border border-need/50 bg-need/10 px-4 py-3 text-xs text-need">
                 {error}
               </div>
             )}
             <div>
-              <label htmlFor="reset-password" className="block font-mono-tabular text-[11px] uppercase tracking-[0.14em] text-[#9A968E]">
+              <label htmlFor="reset-password" className="block tabular-nums text-xs text-soft">
                 New Password
               </label>
               <div className="relative mt-1.5">
@@ -181,13 +181,13 @@ export const ResetPasswordPage: React.FC = () => {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full border border-[#22201C] bg-[#09090B] px-3.5 py-2.5 pr-10 text-sm text-[#F5F2EB] focus:border-[#D4A24C] focus:outline-none"
+                  className="rounded w-full border border-line bg-page px-3.5 py-2.5 pr-10 text-sm text-ink focus:border-fill focus:outline-none"
                 />
                 <button
                   type="button"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                   onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#9A968E]"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-soft"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
@@ -199,7 +199,7 @@ export const ResetPasswordPage: React.FC = () => {
             <button
               type="submit"
               disabled={submitting || !strength.submittable}
-              className="chamfer-sm gold-btn w-full px-5 py-3 text-xs uppercase tracking-[0.16em]"
+              className="btn btn-gold w-full"
             >
               {submitting ? 'Updating…' : 'Update password'}
             </button>

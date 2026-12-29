@@ -83,13 +83,10 @@ export const PreScanPage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="page page-narrow">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
-            Pre-Flight Diagnostics
-          </span>
-          <h1 className="font-display mt-1 text-2xl tracking-[0.14em] text-[#F5F2EB]">
+          <h1 className="page-title">
             Pre-Scan {repoFullName ? `· ${repoFullName}` : ''}
           </h1>
         </div>
@@ -99,15 +96,15 @@ export const PreScanPage: React.FC = () => {
               type="button"
               onClick={runCheckAgain}
               disabled={running}
-              className="chamfer-sm obsidian-btn flex items-center gap-2 px-4 py-2 text-xs uppercase tracking-[0.14em]"
+              className="btn btn-quiet"
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-[#D4A24C] ${running ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-3.5 w-3.5 text-gold ${running ? 'animate-spin' : ''}`} />
               {running ? 'Checking…' : 'Check again'}
             </button>
             <button
               type="button"
               onClick={() => navigate(`/night-shifts/new?repoId=${repoId}`)}
-              className="chamfer-sm gold-btn px-5 py-2 text-xs uppercase tracking-[0.14em]"
+              className="btn btn-gold"
             >
               Configure Night Shift
             </button>
@@ -125,18 +122,18 @@ export const PreScanPage: React.FC = () => {
         emptyAction={
           <Link
             to="/setup"
-            className="chamfer-sm gold-btn inline-block px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
+            className="btn btn-gold"
           >
             Go to Setup Wizard
           </Link>
         }
       >
         {!scan ? (
-          <div className="hud-panel chamfer-box p-8 text-center">
-            <h2 className="font-heading text-lg font-semibold text-[#F5F2EB]">
+          <div className="surface p-8 text-center">
+            <h2 className="font-title text-lg font-semibold text-ink">
               Ready to scan {repoFullName}
             </h2>
-            <p className="mt-2 text-sm text-[#9A968E]">
+            <p className="mt-2 text-sm text-soft">
               Check access, tokens, tests, branch protection, your server, and what a shift would
               fix.
             </p>
@@ -144,7 +141,7 @@ export const PreScanPage: React.FC = () => {
               type="button"
               onClick={runCheckAgain}
               disabled={running}
-              className="chamfer-sm gold-btn mt-5 px-6 py-3 text-xs uppercase tracking-[0.16em]"
+              className="btn btn-gold mt-5"
             >
               {running ? 'Scanning…' : 'Run live pre-scan'}
             </button>
@@ -152,17 +149,17 @@ export const PreScanPage: React.FC = () => {
         ) : (
           <div className="space-y-6">
             {/* 7-Item Checklist */}
-            <section className="hud-panel chamfer-box p-6">
+            <section className="surface p-6">
               <div className="mb-4 flex items-center justify-between">
-                <h2 className="font-heading text-base font-semibold uppercase tracking-[0.12em] text-[#F5F2EB]">
+                <h2 className="font-title text-base font-semibold text-ink">
                   Readiness Checklist
                 </h2>
-                <span className="font-mono-tabular text-xs text-[#8F703B]">
+                <span className="tabular-nums text-xs text-soft">
                   {new Date(scan.createdAt).toLocaleString()}
                 </span>
               </div>
 
-              <div className="divide-y divide-[#22201C]">
+              <div className="divide-y divide-line">
                 {scan.checks.map((item) => (
                   <div
                     key={item.key}
@@ -170,37 +167,37 @@ export const PreScanPage: React.FC = () => {
                   >
                     <div className="flex items-start gap-3">
                       {item.status === 'pass' ? (
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#34D399]" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
                       ) : item.status === 'warning' ? (
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F5A642]" />
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-gold" />
                       ) : (
-                        <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#E05A5A]" />
+                        <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-need" />
                       )}
                       <div>
-                        <div className="text-sm font-medium text-[#F5F2EB]">{item.label}</div>
-                        <p className="mt-0.5 text-xs text-[#9A968E]">{item.detail}</p>
+                        <div className="text-sm font-medium text-ink">{item.label}</div>
+                        <p className="mt-0.5 text-xs text-soft">{item.detail}</p>
                         {item.status !== 'pass' && (
-                          <p className="mt-1 font-mono-tabular text-[11px] text-[#FFD07B]">
+                          <p className="mt-1 tabular-nums text-xs text-gold">
                             Fix: {item.fixGuidance}
                           </p>
                         )}
                       </div>
                     </div>
                     <span
-                      className="shrink-0 self-start border px-2 py-0.5 font-mono-tabular text-[10px] uppercase tracking-wider"
+                      className="rounded shrink-0 self-start border px-2 py-0.5 tabular-nums text-xs"
                       style={{
                         borderColor:
                           item.status === 'pass'
-                            ? '#34D399'
+                            ? 'var(--gold)'
                             : item.status === 'warning'
-                            ? '#F5A642'
-                            : '#E05A5A',
+                            ? 'var(--gold)'
+                            : 'var(--need)',
                         color:
                           item.status === 'pass'
-                            ? '#34D399'
+                            ? 'var(--gold)'
                             : item.status === 'warning'
-                            ? '#F5A642'
-                            : '#E05A5A',
+                            ? 'var(--gold)'
+                            : 'var(--need)',
                       }}
                     >
                       {item.status}
@@ -212,51 +209,51 @@ export const PreScanPage: React.FC = () => {
 
             {/* Safe Issues Found & Cost Estimate */}
             <section className="grid gap-4 sm:grid-cols-3">
-              <div className="hud-card chamfer-sm p-5">
-                <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#8F703B]">
+              <div className="surface p-5">
+                <div className="tabular-nums text-xs text-soft">
                   Safe Issues Found
                 </div>
-                <div className="font-mono-tabular mt-2 text-3xl font-semibold text-[#FFD07B]">
+                <div className="tabular-nums mt-2 text-3xl font-semibold text-gold">
                   {scan.issuesSummary.totalIssues}
                 </div>
               </div>
-              <div className="hud-card chamfer-sm p-5">
-                <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#8F703B]">
+              <div className="surface p-5">
+                <div className="tabular-nums text-xs text-soft">
                   Estimated Time
                 </div>
-                <div className="font-mono-tabular mt-2 text-3xl font-semibold text-[#F5F2EB]">
+                <div className="tabular-nums mt-2 text-3xl font-semibold text-ink">
                   {scan.estimatedMinutes} min
                 </div>
               </div>
-              <div className="hud-card chamfer-sm p-5">
-                <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#8F703B]">
+              <div className="surface p-5">
+                <div className="tabular-nums text-xs text-soft">
                   Estimated Cost
                 </div>
-                <div className="font-mono-tabular mt-2 text-3xl font-semibold text-[#D4A24C]">
+                <div className="tabular-nums mt-2 text-3xl font-semibold text-gold">
                   ${scan.estimatedCostUsd.toFixed(3)}
                 </div>
               </div>
             </section>
 
             {/* Breakdown by Rule & File */}
-            <section className="hud-panel chamfer-box p-6">
-              <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+            <section className="surface p-6">
+              <h2 className="font-title text-base font-semibold text-ink">
                 Safe Issues by Rule &amp; File
               </h2>
               {scan.issuesSummary.buckets.length === 0 ? (
-                <p className="mt-3 text-sm text-[#9A968E]">
+                <p className="mt-3 text-sm text-soft">
                   Zero open issues matched your allowed rules (or SonarQube has not analyzed this
                   branch yet).
                 </p>
               ) : (
                 <div className="mt-4 space-y-3">
                   {scan.issuesSummary.buckets.map((b) => (
-                    <div key={b.rule} className="border border-[#22201C] bg-[#09090B] p-4">
+                    <div key={b.rule} className="rounded border border-line bg-page p-4">
                       <div className="flex items-center justify-between">
-                        <span className="font-mono-tabular text-xs font-semibold text-[#D4A24C]">
+                        <span className="tabular-nums text-xs font-semibold text-gold">
                           {b.rule}
                         </span>
-                        <span className="font-mono-tabular text-xs text-[#F5F2EB]">
+                        <span className="tabular-nums text-xs text-ink">
                           {b.count} issue{b.count === 1 ? '' : 's'}
                         </span>
                       </div>
@@ -264,7 +261,7 @@ export const PreScanPage: React.FC = () => {
                         {b.files.map((f) => (
                           <span
                             key={f}
-                            className="border border-[#22201C] bg-[#111113] px-2 py-0.5 font-mono-tabular text-[11px] text-[#9A968E]"
+                            className="rounded border border-line bg-page px-2 py-0.5 tabular-nums text-xs text-soft"
                           >
                             {f}
                           </span>
@@ -276,11 +273,11 @@ export const PreScanPage: React.FC = () => {
               )}
 
               {scan.clarifications.length > 0 && (
-                <div className="mt-5 border border-[#F5A642]/40 bg-[#F5A642]/10 p-4">
-                  <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#F5A642]">
+                <div className="rounded mt-5 border border-fill/40 bg-fill/10 p-4">
+                  <div className="tabular-nums text-xs text-gold">
                     Pre-Shift Clarifications (Resolved before sleep)
                   </div>
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-[#F5F2EB]">
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-ink">
                     {scan.clarifications.map((c, idx) => (
                       <li key={idx}>{c}</li>
                     ))}

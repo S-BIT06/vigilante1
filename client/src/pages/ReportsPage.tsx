@@ -67,13 +67,10 @@ export const ReportsPage: React.FC = () => {
   const active = reports.find((r) => r.id === selectedId) ?? reports[0] ?? null;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="page">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#8F703B]">
-            Night History &amp; Exports
-          </span>
-          <h1 className="font-display mt-1 text-2xl tracking-[0.14em] text-[#F5F2EB]">
+          <h1 className="page-title">
             Morning Reports
           </h1>
         </div>
@@ -81,7 +78,7 @@ export const ReportsPage: React.FC = () => {
         {active && (
           <a
             href={`/api/reports/${active.id}/markdown`}
-            className="chamfer-sm gold-btn flex items-center gap-2 px-4 py-2 text-xs uppercase tracking-[0.14em]"
+            className="btn btn-gold"
           >
             <Download className="h-3.5 w-3.5" /> Download Markdown
           </a>
@@ -98,7 +95,7 @@ export const ReportsPage: React.FC = () => {
         emptyAction={
           <Link
             to="/night-shifts/new"
-            className="chamfer-sm gold-btn inline-block px-5 py-2.5 text-xs uppercase tracking-[0.14em]"
+            className="btn btn-gold"
           >
             Start night shift
           </Link>
@@ -108,7 +105,7 @@ export const ReportsPage: React.FC = () => {
           <div className="grid gap-6 lg:grid-cols-12">
             {/* Past Nights Sidebar */}
             <aside className="lg:col-span-4 space-y-2">
-              <div className="font-mono-tabular text-[11px] uppercase tracking-[0.16em] text-[#8F703B]">
+              <div className="tabular-nums text-xs text-soft">
                 History ({reports.length})
               </div>
               {reports.map((rep) => (
@@ -116,17 +113,17 @@ export const ReportsPage: React.FC = () => {
                   key={rep.id}
                   type="button"
                   onClick={() => setSelectedId(rep.id)}
-                  className={`hud-card w-full p-4 text-left ${
-                    rep.id === active.id ? 'border-[#D4A24C] bg-[#111113]' : ''
+                  className={`surface w-full p-4 text-left ${
+                    rep.id === active.id ? 'border-fill bg-panel' : ''
                   }`}
                 >
-                  <div className="flex items-center justify-between font-mono-tabular text-xs">
-                    <span className="text-[#FFD07B]">{rep.summary.repoFullName}</span>
-                    <span className="text-[#8F703B]">
+                  <div className="flex items-center justify-between tabular-nums text-xs">
+                    <span className="text-gold">{rep.summary.repoFullName}</span>
+                    <span className="text-soft">
                       {new Date(rep.createdAt).toLocaleDateString()}
                     </span>
                   </div>
-                  <div className="mt-1 font-mono-tabular text-[11px] text-[#9A968E]">
+                  <div className="mt-1 tabular-nums text-xs text-soft">
                     Fixed on branch: {rep.summary.verifiedFixedOnBranchCount} · Attention:{' '}
                     {rep.summary.attentionFirst.length} · ${rep.summary.totalCostUsd.toFixed(4)}
                   </div>
@@ -137,50 +134,50 @@ export const ReportsPage: React.FC = () => {
             {/* Report Content (Failures/Skips/Pauses/Takeovers FIRST) */}
             <div className="lg:col-span-8 space-y-6">
               <section className="grid gap-3 sm:grid-cols-4">
-                <div className="hud-card p-4">
-                  <span className="font-mono-tabular text-[10px] uppercase text-[#8F703B]">
+                <div className="surface p-4">
+                  <span className="tabular-nums text-xs text-soft">
                     Before (Targeted)
                   </span>
-                  <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#F5F2EB]">
+                  <div className="tabular-nums mt-1 text-2xl font-semibold text-ink">
                     {active.summary.beforeIssueCount}
                   </div>
                 </div>
-                <div className="hud-card p-4">
-                  <span className="font-mono-tabular text-[10px] uppercase text-[#8F703B]">
+                <div className="surface p-4">
+                  <span className="tabular-nums text-xs text-soft">
                     Verified on Branches
                   </span>
-                  <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#34D399]">
+                  <div className="tabular-nums mt-1 text-2xl font-semibold text-gold">
                     {active.summary.verifiedFixedOnBranchCount}
                   </div>
                 </div>
-                <div className="hud-card p-4">
-                  <span className="font-mono-tabular text-[10px] uppercase text-[#8F703B]">
+                <div className="surface p-4">
+                  <span className="tabular-nums text-xs text-soft">
                     Merged to Base
                   </span>
-                  <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#FFD07B]">
+                  <div className="tabular-nums mt-1 text-2xl font-semibold text-gold">
                     {active.summary.mergedCount}
                   </div>
                 </div>
-                <div className="hud-card p-4">
-                  <span className="font-mono-tabular text-[10px] uppercase text-[#8F703B]">
+                <div className="surface p-4">
+                  <span className="tabular-nums text-xs text-soft">
                     Cost
                   </span>
-                  <div className="font-mono-tabular mt-1 text-2xl font-semibold text-[#D4A24C]">
+                  <div className="tabular-nums mt-1 text-2xl font-semibold text-gold">
                     ${active.summary.totalCostUsd.toFixed(4)}
                   </div>
                 </div>
               </section>
 
               {/* 1. Failures, skips, pauses, takeovers FIRST */}
-              <section className="hud-panel chamfer-box p-6">
-                <div className="flex items-center gap-2 text-[#F5A642]">
+              <section className="surface p-6">
+                <div className="flex items-center gap-2 text-gold">
                   <AlertTriangle className="h-4 w-4" />
-                  <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+                  <h2 className="font-title text-base font-semibold text-ink">
                     1. Failures, Skips, Pauses &amp; Takeovers
                   </h2>
                 </div>
                 {active.summary.attentionFirst.length === 0 ? (
-                  <p className="mt-3 text-sm text-[#9A968E]">
+                  <p className="mt-3 text-sm text-soft">
                     None — all tasks completed without skipping or stalling.
                   </p>
                 ) : (
@@ -188,14 +185,14 @@ export const ReportsPage: React.FC = () => {
                     {active.summary.attentionFirst.map((item) => (
                       <div
                         key={item.taskId}
-                        className="border border-[#E05A5A]/40 bg-[#09090B] p-4 text-xs"
+                        className="rounded border border-need/40 bg-page p-4 text-xs"
                       >
-                        <div className="flex flex-wrap justify-between gap-2 font-mono-tabular">
-                          <span className="text-[#F5F2EB]">{item.filePath}</span>
-                          <span className="uppercase text-[#E05A5A]">{item.status}</span>
+                        <div className="flex flex-wrap justify-between gap-2 tabular-nums">
+                          <span className="text-ink">{item.filePath}</span>
+                          <span className="text-need">{item.status}</span>
                         </div>
-                        <p className="mt-1 text-[#9A968E]">{item.reason}</p>
-                        <p className="mt-1 text-[#FFD07B]">Next: {item.userActionHint}</p>
+                        <p className="mt-1 text-soft">{item.reason}</p>
+                        <p className="mt-1 text-gold">Next: {item.userActionHint}</p>
                       </div>
                     ))}
                   </div>
@@ -203,15 +200,15 @@ export const ReportsPage: React.FC = () => {
               </section>
 
               {/* 2. Successes */}
-              <section className="hud-panel chamfer-box p-6">
-                <div className="flex items-center gap-2 text-[#34D399]">
+              <section className="surface p-6">
+                <div className="flex items-center gap-2 text-gold">
                   <CheckCircle2 className="h-4 w-4" />
-                  <h2 className="font-heading text-base font-semibold text-[#F5F2EB]">
+                  <h2 className="font-title text-base font-semibold text-ink">
                     2. Verified Fixes
                   </h2>
                 </div>
                 {active.summary.successes.length === 0 ? (
-                  <p className="mt-3 text-sm text-[#9A968E]">
+                  <p className="mt-3 text-sm text-soft">
                     No verified fixes produced in this run.
                   </p>
                 ) : (
@@ -219,11 +216,11 @@ export const ReportsPage: React.FC = () => {
                     {active.summary.successes.map((s) => (
                       <div
                         key={s.taskId}
-                        className="flex flex-wrap items-center justify-between gap-2 border border-[#22201C] bg-[#09090B] px-4 py-3 text-xs"
+                        className="rounded flex flex-wrap items-center justify-between gap-2 border border-line bg-page px-4 py-3 text-xs"
                       >
                         <div>
-                          <div className="font-mono-tabular text-[#F5F2EB]">{s.filePath}</div>
-                          <div className="font-mono-tabular text-[11px] text-[#8F703B]">
+                          <div className="tabular-nums text-ink">{s.filePath}</div>
+                          <div className="tabular-nums text-xs text-soft">
                             {s.sonarRule} · {s.attempts} attempt{s.attempts === 1 ? '' : 's'}
                           </div>
                         </div>
@@ -232,12 +229,12 @@ export const ReportsPage: React.FC = () => {
                             href={s.prUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="font-mono-tabular text-[#D4A24C] hover:text-[#FFD07B]"
+                            className="tabular-nums text-gold hover:text-ink"
                           >
                             Open PR →
                           </a>
                         ) : (
-                          <span className="font-mono-tabular text-[#9A968E]">
+                          <span className="tabular-nums text-soft">
                             {s.branchName || 'Dry-run validated'}
                           </span>
                         )}

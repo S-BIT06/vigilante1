@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { AppBackground } from './components/layout/AppBackground';
 import { AppShell } from './components/layout/AppShell';
 import { RouteTransition } from './components/layout/RouteTransition';
 import { OwlIntroOverlay, shouldPlayIntro } from './components/brand/OwlIntroOverlay';
@@ -32,8 +31,8 @@ const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-12">
-        <StatePanel loading loadingLabel="Verifying session…" />
+      <div className="page">
+        <StatePanel loading />
       </div>
     );
   }
@@ -44,13 +43,12 @@ const RequireAuth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 };
 
 const AppRoutes: React.FC<{
-  introCompleted: boolean;
   onReplayTour: () => void;
-}> = ({ introCompleted, onReplayTour }) => {
+}> = ({ onReplayTour }) => {
   return (
     <RouteTransition>
       <Routes>
-        <Route path="/" element={<LandingPage introCompleted={introCompleted} />} />
+        <Route path="/" element={<LandingPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
@@ -167,9 +165,7 @@ const AppRoutes: React.FC<{
   );
 };
 
-const AppFrame: React.FC<{
-  introCompleted: boolean;
-}> = ({ introCompleted }) => {
+const AppFrame: React.FC = () => {
   const { user, refreshSession } = useAuth();
   const [tourVisible, setTourVisible] = useState(false);
 
@@ -190,10 +186,7 @@ const AppFrame: React.FC<{
         />
       )}
       <AppShell>
-        <AppRoutes
-          introCompleted={introCompleted}
-          onReplayTour={() => setTourVisible(true)}
-        />
+        <AppRoutes onReplayTour={() => setTourVisible(true)} />
       </AppShell>
     </>
   );
@@ -201,21 +194,14 @@ const AppFrame: React.FC<{
 
 export const App: React.FC = () => {
   const [showIntro, setShowIntro] = useState<boolean>(() => shouldPlayIntro());
-  const [introCompleted, setIntroCompleted] = useState<boolean>(() => !shouldPlayIntro());
-
-  const handleIntroDone = () => {
-    setShowIntro(false);
-    setIntroCompleted(true);
-  };
 
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
         <AuthProvider>
-          <div className="relative min-h-screen bg-[#000000] text-[#F5F2EB]">
-            <AppBackground />
-            {showIntro && <OwlIntroOverlay onDone={handleIntroDone} />}
-            <AppFrame introCompleted={introCompleted} />
+          <div className="relative min-h-screen bg-page text-ink">
+            {showIntro && <OwlIntroOverlay onDone={() => setShowIntro(false)} />}
+            <AppFrame />
           </div>
         </AuthProvider>
       </BrowserRouter>

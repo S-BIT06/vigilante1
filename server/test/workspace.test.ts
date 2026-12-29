@@ -164,6 +164,23 @@ describe('the pages of one person', () => {
     });
   });
 
+  it('shows the change of a pull request, and asks GitHub for it only once', async () => {
+    const repositoryId = await connect();
+    const { prId, taskId, shiftId } = await finishedShift(repositoryId);
+    await t.ctx.db.insert(shiftTasks).values({ id: taskId, shiftId, userId: me.id, repositoryId, sonarIssueKey: 'k', sonarRule: 'S1481', sonarMessage: 'm', filePath: 'src/a.js', status: 'done', createdAt: NOW, updatedAt: NOW });
+    const changes = (as = me) => t.call('GET', `/api/pull-requests/${prId}/changes`, undefined, as);
+    expect((await changes()).body).toEqual({ diff: null });
+
+    await saveKey('github_oauth', 'gh-1234');
+    expect((await changes()).status).toBe(502);
+    web['GET api.github.com/repos/me/app/pulls/7/files'] = [{ filename: 'b.js', patch: 'other' }, { filename: 'src/a.js', patch: '@@ -1 +1 @@\n-a\n+b' }];
+    expect((await changes()).body).toEqual({ diff: '@@ -1 +1 @@\n-a\n+b' });
+    const asked = calls.length;
+    expect((await changes()).body).toEqual({ diff: '@@ -1 +1 @@\n-a\n+b' });
+    expect(calls).toHaveLength(asked);
+    expect((await changes(await t.person())).status).toBe(404);
+  });
+
   it('shows reports and lets them be downloaded', async () => {
     const { shiftId, reportId } = await finishedShift(await connect());
     expect((await t.call('GET', '/api/reports', undefined, me)).body.reports).toMatchObject([{ id: reportId, summary: { doneCount: 1 } }]);

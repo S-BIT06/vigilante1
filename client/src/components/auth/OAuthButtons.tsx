@@ -94,45 +94,45 @@ export const OAuthButtons: React.FC<{
         <a
           href="/api/auth/github"
           onClick={(e) => handleUnconfiguredClick(e, 'github')}
-          className="chamfer-sm obsidian-btn flex w-full items-center justify-center gap-2 px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em]"
+          className="btn btn-quiet w-full"
         >
-          <Github className="h-4 w-4 text-[#FFD07B]" />
+          <Github className="h-4 w-4 text-gold" />
           <span>{actionVerb} with GitHub</span>
         </a>
 
         <a
           href="/api/auth/google"
           onClick={(e) => handleUnconfiguredClick(e, 'google')}
-          className="chamfer-sm obsidian-btn flex w-full items-center justify-center gap-2 px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em]"
+          className="btn btn-quiet w-full"
         >
-          <GoogleGlyph className="h-4 w-4 text-[#FFD07B]" />
+          <GoogleGlyph className="h-4 w-4 text-gold" />
           <span>{actionVerb} with Google</span>
         </a>
       </div>
 
-      <p className="text-center text-[11px] text-[#9A968E]">
+      <p className="text-center text-xs text-soft">
         GitHub auto-defaults your analysis repository (editable anytime). Google signs in with verified identity.
       </p>
 
       {setupHint && (
         <div
           role="status"
-          className="border border-[#3F3421] bg-[#09090B] p-3 text-[11px] text-[#9A968E]"
+          className="rounded border border-line bg-page p-3 text-xs text-soft"
         >
-          <div className="flex items-center gap-1.5 font-mono-tabular uppercase tracking-wider text-[#FFD07B]">
+          <div className="flex items-center gap-1.5 tabular-nums text-gold">
             <Info className="h-3.5 w-3.5" />
             <span>OAuth Setup Required</span>
           </div>
           <p className="mt-1">
             Add{' '}
-            <code className="text-[#F5F2EB]">
+            <code className="text-ink">
               {setupHint === 'github_not_configured'
                 ? 'GITHUB_CLIENT_ID & GITHUB_CLIENT_SECRET'
                 : 'GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET'}
             </code>{' '}
-            to <code className="text-[#F5F2EB]">.env</code> and register callback URI:
+            to <code className="text-ink">.env</code> and register callback URI:
           </p>
-          <code className="mt-1.5 block break-all border border-[#22201C] bg-black px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#D4A24C]">
+          <code className="rounded mt-1.5 block break-all border border-line bg-black px-2.5 py-1.5 tabular-nums text-xs text-gold">
             {setupHint === 'github_not_configured'
               ? providers?.github.callbackUrl || 'http://localhost:3001/api/auth/github/callback'
               : providers?.google.callbackUrl || 'http://localhost:3001/api/auth/google/callback'}

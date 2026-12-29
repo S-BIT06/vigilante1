@@ -2,13 +2,30 @@ import type { FastifyInstance } from 'fastify';
 import { and, desc, eq } from 'drizzle-orm';
 import { normalizeRules } from '@vigilante/shared';
 import type { VigilanteDb } from '../db/index.js';
-import { encryptedCredentials, pullRequests, repositories } from '../db/schema.js';
+import { encryptedCredentials, pullRequests, repositories, shiftTasks } from '../db/schema.js';
 import { decryptSecret } from '../security/crypto.js';
 import { makeRequireAuth } from '../security/authMiddleware.js';
-import { closeGitHubPullRequest, fetchGitHubPullRequestStatus } from '../services/github.js';
+import { closeGitHubPullRequest, fetchGitHubFileDiff, fetchGitHubPullRequestStatus } from '../services/github.js';
 
 export function registerPullRequestRoutes(app: FastifyInstance, db: VigilanteDb) {
   const requireAuth = makeRequireAuth(db);
+
+  /** A pull request of this person with its repository, and their GitHub token when there is one. */
+  async function access(id: string, userId: string) {
+    const [pr] = await db
+      .select()
+      .from(pullRequests)
+      .where(and(eq(pullRequests.id, id), eq(pullRequests.userId, userId)))
+      .limit(1);
+    if (!pr) return null;
+    const [repo] = await db.select().from(repositories).where(eq(repositories.id, pr.repositoryId)).limit(1);
+    const [key] = await db
+      .select()
+      .from(encryptedCredentials)
+      .where(and(eq(encryptedCredentials.userId, userId), eq(encryptedCredentials.kind, 'github_oauth')))
+      .limit(1);
+    return { pr, repo, token: key ? decryptSecret(key) : null };
+  }
 
   app.get('/api/pull-requests', { preHandler: [requireAuth] }, async (request, reply) => {
     const statusFilter = (request.query as { status?: string }).status;
@@ -37,47 +54,43 @@ export function registerPullRequestRoutes(app: FastifyInstance, db: VigilanteDb)
     });
   });
 
+  // The change itself, for the dashboard and the task page. GitHub is asked once: a finished fix does not change any more.
+  app.get('/api/pull-requests/:id/changes', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const found = await access(id, request.auth!.userId);
+    if (!found) return reply.status(404).send({ error: 'Pull request not found.' });
+    const { pr, repo, token } = found;
+    const [task] = await db.select().from(shiftTasks).where(eq(shiftTasks.id, pr.taskId)).limit(1);
+    if (!task || !repo) return reply.send({ diff: null });
+    if (task.diffText) return reply.send({ diff: task.diffText });
+    if (!token || !pr.githubPrNumber) return reply.send({ diff: null });
+    try {
+      const diff = await fetchGitHubFileDiff(token, repo.githubOwner, repo.githubName, pr.githubPrNumber, task.filePath);
+      if (diff) await db.update(shiftTasks).set({ diffText: diff }).where(eq(shiftTasks.id, task.id));
+      return reply.send({ diff });
+    } catch (err) {
+      return reply.status(502).send({ error: err instanceof Error ? err.message : 'GitHub cannot be reached.' });
+    }
+  });
+
   app.post('/api/pull-requests/:id/sync', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const prRows = await db
-      .select()
-      .from(pullRequests)
-      .where(and(eq(pullRequests.id, id), eq(pullRequests.userId, request.auth!.userId)))
-      .limit(1);
-    const pr = prRows[0];
-    if (!pr || !pr.githubPrNumber) {
+    const found = await access(id, request.auth!.userId);
+    if (!found?.pr.githubPrNumber) {
       return reply.status(404).send({ error: 'Pull request not found.' });
     }
-
-    const repoRows = await db
-      .select()
-      .from(repositories)
-      .where(eq(repositories.id, pr.repositoryId))
-      .limit(1);
-    const repo = repoRows[0];
-
-    const ghCred = await db
-      .select()
-      .from(encryptedCredentials)
-      .where(
-        and(
-          eq(encryptedCredentials.userId, request.auth!.userId),
-          eq(encryptedCredentials.kind, 'github_oauth'),
-        ),
-      )
-      .limit(1);
-
-    if (!repo || !ghCred[0]) {
+    const { pr, repo, token } = found;
+    if (!repo || !token) {
       return reply.status(400).send({ error: 'GitHub credentials missing.' });
     }
 
     let nextStatus: Awaited<ReturnType<typeof fetchGitHubPullRequestStatus>>;
     try {
       nextStatus = await fetchGitHubPullRequestStatus(
-        decryptSecret(ghCred[0]),
+        token,
         repo.githubOwner,
         repo.githubName,
-        pr.githubPrNumber,
+        found.pr.githubPrNumber,
       );
     } catch (err) {
       return reply.status(502).send({
@@ -105,34 +118,14 @@ export function registerPullRequestRoutes(app: FastifyInstance, db: VigilanteDb)
       return reply.status(400).send({ error: 'Please provide a rejection reason.' });
     }
 
-    const prRows = await db
-      .select()
-      .from(pullRequests)
-      .where(and(eq(pullRequests.id, id), eq(pullRequests.userId, request.auth!.userId)))
-      .limit(1);
-    const pr = prRows[0];
-    if (!pr) {
+    const found = await access(id, request.auth!.userId);
+    if (!found) {
       return reply.status(404).send({ error: 'Pull request not found.' });
     }
-
-    const [repo] = await db
-      .select()
-      .from(repositories)
-      .where(eq(repositories.id, pr.repositoryId))
-      .limit(1);
-    const [ghCred] = await db
-      .select()
-      .from(encryptedCredentials)
-      .where(
-        and(
-          eq(encryptedCredentials.userId, request.auth!.userId),
-          eq(encryptedCredentials.kind, 'github_oauth'),
-        ),
-      )
-      .limit(1);
-    if (repo && ghCred && pr.githubPrNumber) {
+    const { pr, repo, token } = found;
+    if (repo && token && pr.githubPrNumber) {
       try {
-        await closeGitHubPullRequest(decryptSecret(ghCred), repo.githubOwner, repo.githubName, pr.githubPrNumber);
+        await closeGitHubPullRequest(token, repo.githubOwner, repo.githubName, pr.githubPrNumber);
       } catch (err) {
         return reply.status(502).send({
           error: err instanceof Error ? err.message : 'GitHub did not close the pull request.',
